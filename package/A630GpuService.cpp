@@ -788,12 +788,3 @@ native_a630_gpu_service_stop(void)
 {
 	native_a630_gpu_kmd_stop();
 }
-
-extern "C" void a630_gpu_global_ctors(void)
-    __asm__("__GLOBAL__sub_I_A630GpuService.cpp");
-
-extern "C" void
-native_a630_gpu_static_init(void)
-{
-	a630_gpu_global_ctors();
-}
