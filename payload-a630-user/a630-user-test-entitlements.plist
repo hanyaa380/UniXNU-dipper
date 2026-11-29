@@ -4,6 +4,8 @@
 <dict>
 	<key>com.apple.private.security.no-container</key>
 	<true/>
+	<key>platform-application</key>
+	<true/>
 	<key>com.apple.security.iokit-user-client-class</key>
 	<array>
 		<string>A630GPU</string>
