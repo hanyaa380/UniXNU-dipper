@@ -11,7 +11,7 @@ path with the signed A630 probe through the existing GPU addon bindfs so launchd
  static void
  native_gpu_addon_mount(proc_t p, user_addr_t scratch, user_addr_t offset, const char *source, size_t source_size,
      const char *point, size_t point_size, const char *visible, const char *own, volatile int *stage, volatile int *status)
-@@ -7608,7 +7610,13 @@
+@@ -7608,6 +7610,12 @@
  	    "/Library/Wallpaper/Collections/iPadOS_17~ipad.wallpaperCollection/Wallpapers/7570.iPadOS_17_Flat-1024w-1366h@2x~ipad.wallpaper/"
  	    "7570.iPadOS_17_Flat_Background-1024w-1366h@2x~ipad.ca/assets/J120.HEIC",
  	    "/Library/Wallpaper/Collections/iPadOS_17~ipad.wallpaperCollection/Wallpapers/7570.iPadOS_17_Flat-1024w-1366h@2x~ipad.wallpaper/"
@@ -24,4 +24,3 @@ path with the signed A630 probe through the existing GPU addon bindfs so launchd
 +	    &native_gpu_addon4_stage, &native_gpu_addon4_status);
  }
  
- static int
