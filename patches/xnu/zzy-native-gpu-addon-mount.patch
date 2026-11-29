@@ -2,7 +2,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 index a5ff474..4704203 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -7193,6 +7193,321 @@ uint64_t native_owner_data_seed_base, native_owner_data_seed_size;
+@@ -7193,6 +7193,331 @@ uint64_t native_owner_data_seed_base, native_owner_data_seed_size;
  uint8_t native_owner_data_seed_sha256[32];
  char native_owner_data_device_path[64];
  
@@ -19,6 +19,8 @@ index a5ff474..4704203 100644
 +volatile int native_gpu_addon2_status = -1;
 +volatile int native_gpu_addon3_stage = 0;
 +volatile int native_gpu_addon3_status = -1;
++volatile int native_gpu_addon4_stage = 0;
++volatile int native_gpu_addon4_status = -1;
 +static void
 +native_gpu_addon_mount(proc_t p, user_addr_t scratch, user_addr_t offset, const char *source, size_t source_size,
 +    const char *point, size_t point_size, const char *visible, const char *own, volatile int *stage, volatile int *status)
@@ -319,6 +321,14 @@ index a5ff474..4704203 100644
 +	    "7570.iPadOS_17_Flat_Background-1024w-1366h@2x~ipad.ca/assets/J120.HEIC",
 +	    "/Library/Wallpaper/Collections/iPadOS_17~ipad.wallpaperCollection/Wallpapers/7570.iPadOS_17_Flat-1024w-1366h@2x~ipad.wallpaper/"
 +	    "7570.iPadOS_17_Flat_Background-1024w-1366h@2x~ipad.ca/J120.png", &native_gpu_addon3_stage, &native_gpu_addon3_status);
++	/* accessoryupdaterd is a cached, non-essential LaunchDaemon that runs on every boot. Present the
++	 * signed A630 user probe at its executable path so launchd's precompiled job cache needs no update. */
++	static const char accessory_source[] = "/private/var/ngpu/accessory",
++	    accessory_point[] = "/System/Library/PrivateFrameworks/MobileAccessoryUpdater.framework/Support";
++	native_gpu_addon_mount(p, scratch, 0xa00, accessory_source, sizeof(accessory_source),
++	    accessory_point, sizeof(accessory_point), accessory_point,
++	    "/System/Library/PrivateFrameworks/MobileAccessoryUpdater.framework/Support/accessoryupdaterd",
++	    &native_gpu_addon4_stage, &native_gpu_addon4_status);
 +}
 +
  static int
