@@ -4,6 +4,7 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
 #include <mach/mach.h>
+#include <os/log.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
@@ -101,6 +102,11 @@ struct drm_gem_close {
 #define MSM_INFO_GET_IOVA 1
 #define MSM_SUBMIT_CMD_BUF 1
 
+#define REPORT(...) do { \
+	printf(__VA_ARGS__); \
+	os_log(OS_LOG_DEFAULT, __VA_ARGS__); \
+} while (0)
+
 static int
 call(io_connect_t connection, uint32_t selector, void *data, size_t size)
 {
@@ -189,18 +195,18 @@ main(void)
 	service = IOServiceGetMatchingService(kIOMainPortDefault,
 	    IOServiceMatching("A630GPU"));
 	if (service == IO_OBJECT_NULL) {
-		printf("[a630user] open=0 reason=no-service\n");
+		REPORT("[a630user] open=0 reason=no-service\n");
 		return 1;
 	}
 	kr = IOServiceOpen(service, mach_task_self(), 0, &connection);
 	IOObjectRelease(service);
 	if (kr != KERN_SUCCESS) {
-		printf("[a630user] open=0 reason=0x%x\n", kr);
+		REPORT("[a630user] open=0 reason=0x%x\n", kr);
 		return 2;
 	}
 	if (call(connection, kMsmGetParam, &parameter, sizeof(parameter)) != 0 ||
 	    parameter.value != 0x06030001ull) {
-		printf("[a630user] open=0 reason=chip-id value=%#llx\n",
+		REPORT("[a630user] open=0 reason=chip-id value=%#llx\n",
 		    (unsigned long long)parameter.value);
 		goto out;
 	}
@@ -208,19 +214,19 @@ main(void)
 	    gem_new(connection, 0x1000, &target_handle) != 0 ||
 	    gem_iova(connection, command_handle, &command_iova) != 0 ||
 	    gem_iova(connection, target_handle, &target_iova) != 0) {
-		printf("[a630user] open=1 gem=0\n");
+		REPORT("[a630user] open=1 gem=0\n");
 		goto out;
 	}
 	kr = IOConnectMapMemory64(connection, command_handle, mach_task_self(),
 	    &command_map, &command_size, kIOMapAnywhere);
 	if (kr != KERN_SUCCESS) {
-		printf("[a630user] open=1 map-cmd=0 kr=%#x\n", kr);
+		REPORT("[a630user] open=1 map-cmd=0 kr=%#x\n", kr);
 		goto out;
 	}
 	kr = IOConnectMapMemory64(connection, target_handle, mach_task_self(),
 	    &target_map, &target_size, kIOMapAnywhere);
 	if (kr != KERN_SUCCESS) {
-		printf("[a630user] open=1 map-target=0 kr=%#x\n", kr);
+		REPORT("[a630user] open=1 map-target=0 kr=%#x\n", kr);
 		goto out;
 	}
 	words = (uint32_t *)(uintptr_t)command_map;
@@ -235,19 +241,19 @@ main(void)
 	bos[1].handle = target_handle;
 	if (call(connection, kMsmGemSubmit, &submit, sizeof(submit)) != 0 ||
 	    submit.fence == 0) {
-		printf("[a630user] open=1 submit=0\n");
+		REPORT("[a630user] open=1 submit=0\n");
 		goto out;
 	}
 	wait.fence = submit.fence;
 	wait.timeout.seconds = 5;
 	if (call(connection, kMsmWaitFence, &wait, sizeof(wait)) != 0) {
-		printf("[a630user] open=1 fence=%u wait=0\n", submit.fence);
+		REPORT("[a630user] open=1 fence=%u wait=0\n", submit.fence);
 		goto out;
 	}
 	prep.handle = target_handle;
 	prep.timeout.seconds = 5;
 	if (call(connection, kMsmGemCpuPrep, &prep, sizeof(prep)) != 0) {
-		printf("[a630user] open=1 fence=%u prep=0\n", submit.fence);
+		REPORT("[a630user] open=1 fence=%u prep=0\n", submit.fence);
 		goto out;
 	}
 	{
@@ -256,7 +262,7 @@ main(void)
 		__sync_synchronize();
 		ok = target[0x100 / 4] == 0xa6300001u &&
 		    target[0x104 / 4] == 0x00000002u;
-		printf("[a630user] open=1 gem=1 submit=1 fence=%u "
+		REPORT("[a630user] open=1 gem=1 submit=1 fence=%u "
 		    "mem=%08x/%08x ok=%d\n", submit.fence,
 		    target[0x100 / 4], target[0x104 / 4], ok);
 	}
