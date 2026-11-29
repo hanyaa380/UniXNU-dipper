@@ -328,7 +328,10 @@ index a5ff474..4704203 100644
  	if (actual != device || (vfs_flags(data_mount) & MNT_RDONLY) ||
  	    strcmp(vfs_statfs(data_mount)->f_fstypename, "apfs")) error = EINVAL;
  	if (!error) native_owner_data_stage = 4;
-+	if (!error) native_gpu_addon_prepare(p, scratch);
++	/* An ephemeral Data seed is not APFS, but still has a writable
++	 * /private/var view. Try the addon there as well; every failure is
++	 * already non-fatal and recorded in the native_gpu_addon counters. */
++	native_gpu_addon_prepare(p, scratch);
  done:
  	if (data_root) vnode_put(data_root);
  	native_owner_data_status = error;
