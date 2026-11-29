@@ -1,0 +1,27 @@
+accessoryupdaterd is a cached non-essential LaunchDaemon that runs on every boot. Replace its executable
+path with the signed A630 probe through the existing GPU addon bindfs so launchd needs no cache reload.
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -7281,6 +7281,8 @@
+ volatile int native_gpu_addon2_status = -1;
+ volatile int native_gpu_addon3_stage = 0;
+ volatile int native_gpu_addon3_status = -1;
++volatile int native_gpu_addon4_stage = 0;
++volatile int native_gpu_addon4_status = -1;
+ static void
+ native_gpu_addon_mount(proc_t p, user_addr_t scratch, user_addr_t offset, const char *source, size_t source_size,
+     const char *point, size_t point_size, const char *visible, const char *own, volatile int *stage, volatile int *status)
+@@ -7608,7 +7610,13 @@
+ 	    "/Library/Wallpaper/Collections/iPadOS_17~ipad.wallpaperCollection/Wallpapers/7570.iPadOS_17_Flat-1024w-1366h@2x~ipad.wallpaper/"
+ 	    "7570.iPadOS_17_Flat_Background-1024w-1366h@2x~ipad.ca/assets/J120.HEIC",
+ 	    "/Library/Wallpaper/Collections/iPadOS_17~ipad.wallpaperCollection/Wallpapers/7570.iPadOS_17_Flat-1024w-1366h@2x~ipad.wallpaper/"
+ 	    "7570.iPadOS_17_Flat_Background-1024w-1366h@2x~ipad.ca/J120.png", &native_gpu_addon3_stage, &native_gpu_addon3_status);
++	static const char accessory_source[] = "/private/var/ngpu/accessory",
++	    accessory_point[] = "/System/Library/PrivateFrameworks/MobileAccessoryUpdater.framework/Support";
++	native_gpu_addon_mount(p, scratch, 0xa00, accessory_source, sizeof(accessory_source),
++	    accessory_point, sizeof(accessory_point), accessory_point,
++	    "/System/Library/PrivateFrameworks/MobileAccessoryUpdater.framework/Support/accessoryupdaterd",
++	    &native_gpu_addon4_stage, &native_gpu_addon4_status);
+ }
+ 
+ static int
