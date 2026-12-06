@@ -20,6 +20,8 @@ prototype without enabling a runtime GPU service yet. It currently provides:
 - a legacy GMU qualification path that loads the complete 32 KiB image into
   ITCM, writes all 15 pinned boot registers with readback, and restores every
   changed word while CM3 remains in reset;
+- a lifecycle bridge that runs the real board reserve and GMU qualification
+  gates before the still-injected cold-start and SMMU callbacks;
 - the fixed board/core bring-up ordering and failure cleanup.
 
 The board and GMU adapters are not wired into the runtime probe yet. No kernel

@@ -14,6 +14,7 @@
 
 enum {
     StepReserve = 1,
+    StepQualifyGmu,
     StepBootGmu,
     StepSmmu,
     StepStartCp,
@@ -42,6 +43,7 @@ record(struct Fixture *fixture, int step)
 }
 
 static int reserve(void *cookie) { return record((struct Fixture *)cookie, StepReserve); }
+static int qualify_gmu(void *cookie) { return record((struct Fixture *)cookie, StepQualifyGmu); }
 static int boot_gmu(void *cookie) { return record((struct Fixture *)cookie, StepBootGmu); }
 static int program_smmu(void *cookie) { return record((struct Fixture *)cookie, StepSmmu); }
 static int quiesce(void *cookie) { return record((struct Fixture *)cookie, StepQuiesce); }
@@ -65,6 +67,7 @@ config_for(struct Fixture *fixture, const struct NativeA630Profile *profile,
         .board = {
             .cookie = fixture,
             .reserve = reserve,
+            .qualify_gmu = qualify_gmu,
             .boot_gmu = boot_gmu,
             .program_smmu = program_smmu,
             .quiesce = quiesce
@@ -125,8 +128,8 @@ main(void)
     struct Fixture fixture = {};
     struct NativeA630BringupState state = {};
     struct NativeA630BringupConfig config;
-    const int expected[] = { StepReserve, StepBootGmu, StepSmmu, StepStartCp,
-        StepRender, StepPublish };
+    const int expected[] = { StepReserve, StepQualifyGmu, StepBootGmu, StepSmmu,
+        StepStartCp, StepRender, StepPublish };
 
     fill_firmware(&images, gmu, sqe, mdt, b02);
     CHECK(NativeA630FirmwareMatches(

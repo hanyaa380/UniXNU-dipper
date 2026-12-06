@@ -4,7 +4,8 @@
 static bool
 native_a630_valid_board(const struct NativeA630BoardOps *ops)
 {
-    return ops->reserve != NULL && ops->boot_gmu != NULL &&
+    return ops->reserve != NULL && ops->qualify_gmu != NULL &&
+        ops->boot_gmu != NULL &&
         ops->program_smmu != NULL && ops->quiesce != NULL;
 }
 
@@ -79,6 +80,10 @@ NativeA630BringupStart(struct NativeA630BringupState *state,
         return status;
     }
     state->phase = NativeA630PhaseReserved;
+    if ((status = config->board.qualify_gmu(config->board.cookie)) != 0) {
+        return native_a630_fail(state, config, status);
+    }
+    state->phase = NativeA630PhaseGmuQualification;
     if ((status = config->board.boot_gmu(config->board.cookie)) != 0) {
         return native_a630_fail(state, config, status);
     }

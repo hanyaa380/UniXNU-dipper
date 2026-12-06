@@ -26,9 +26,15 @@ mkdir -p "$BUILD"
     "$COMPONENT/NativeA630Profile.c" "$COMPONENT/NativeA630Io.c" \
     "$COMPONENT/NativeA630Gmu.c" "$COMPONENT/tests/test_gmu.c" \
     -o "$BUILD/test-gmu"
+"$CXX" -std=c++17 -Wall -Wextra -Werror -I"$COMPONENT" \
+    "$COMPONENT/NativeA630Profile.c" "$COMPONENT/NativeA630Io.c" \
+    "$COMPONENT/NativeA630Board.c" "$COMPONENT/NativeA630Gmu.c" \
+    "$COMPONENT/NativeA630Bringup.c" "$COMPONENT/NativeA630Lifecycle.c" \
+    "$COMPONENT/tests/test_lifecycle.c" -o "$BUILD/test-lifecycle"
 
 "$BUILD/test-profile"
 "$BUILD/test-bringup"
 "$BUILD/test-io"
 "$BUILD/test-board"
 "$BUILD/test-gmu"
+"$BUILD/test-lifecycle"

@@ -11,12 +11,13 @@ extern "C" {
 enum NativeA630Phase {
     NativeA630PhaseNone = 0,
     NativeA630PhaseReserved = 1,
-    NativeA630PhaseGmu = 2,
-    NativeA630PhaseSmmu = 3,
-    NativeA630PhaseCommandProcessor = 4,
-    NativeA630PhaseRender = 5,
-    NativeA630PhaseUserClient = 6,
-    NativeA630PhaseReady = 7
+    NativeA630PhaseGmuQualification = 2,
+    NativeA630PhaseGmu = 3,
+    NativeA630PhaseSmmu = 4,
+    NativeA630PhaseCommandProcessor = 5,
+    NativeA630PhaseRender = 6,
+    NativeA630PhaseUserClient = 7,
+    NativeA630PhaseReady = 8
 };
 
 /* Board operations own clocks, power domains, MMIO mappings, firmware memory
@@ -25,6 +26,7 @@ enum NativeA630Phase {
 struct NativeA630BoardOps {
     void *cookie;
     int (*reserve)(void *cookie);
+    int (*qualify_gmu)(void *cookie);
     int (*boot_gmu)(void *cookie);
     int (*program_smmu)(void *cookie);
     int (*quiesce)(void *cookie);
@@ -67,8 +69,10 @@ struct NativeA630BringupState {
 };
 
 /* Runs one bring-up attempt in the fixed order used by the official GPU
- * lifecycle. No callback runs when the profile or firmware identities fail.
- * Any failure after reserve quiesces the board and stops a started CP. */
+ * lifecycle. The GMU qualification callback must be side-effect free and
+ * complete before the destructive cold start. No callback runs when the
+ * profile or firmware identities fail. Any failure after reserve quiesces the
+ * board and stops a started CP. */
 int NativeA630BringupStart(struct NativeA630BringupState *state,
     const struct NativeA630BringupConfig *config);
 
