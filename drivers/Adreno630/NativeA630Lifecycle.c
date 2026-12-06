@@ -65,9 +65,26 @@ static int
 native_a630_lifecycle_program_smmu(void *cookie)
 {
     struct NativeA630Lifecycle *lifecycle = native_a630_lifecycle(cookie);
+    enum NativeA630SmmuResult result;
 
-    return lifecycle == NULL || lifecycle->program_smmu == NULL ?
-        -1 : lifecycle->program_smmu(lifecycle->smmu_cookie);
+    if (lifecycle == NULL || lifecycle->smmu == NULL ||
+        lifecycle->smmu_config == NULL) {
+        return NativeA630SmmuNull;
+    }
+    result = NativeA630SmmuPrepare(lifecycle->smmu,
+        lifecycle->smmu_config);
+    if (result != NativeA630SmmuOk) {
+        return (int)result;
+    }
+    result = NativeA630SmmuProgramContext(lifecycle->smmu);
+    if (result != NativeA630SmmuOk) {
+        return (int)result;
+    }
+    result = NativeA630SmmuAttach(lifecycle->smmu);
+    if (result != NativeA630SmmuOk) {
+        return (int)result;
+    }
+    return (int)NativeA630SmmuObserve(lifecycle->smmu);
 }
 
 static int
@@ -77,8 +94,14 @@ native_a630_lifecycle_quiesce(void *cookie)
     int status;
 
     if (lifecycle == NULL || lifecycle->board == NULL ||
-        lifecycle->gmu_boot == NULL) {
+        lifecycle->gmu_boot == NULL || lifecycle->smmu == NULL) {
         return -1;
+    }
+    if (lifecycle->smmu->attempted) {
+        status = (int)NativeA630SmmuStop(lifecycle->smmu);
+        if (status != 0) {
+            return status;
+        }
     }
     if (lifecycle->gmu_boot->running) {
         status = (int)NativeA630GmuBootStop(lifecycle->gmu_boot);
@@ -101,12 +124,13 @@ NativeA630LifecycleBoardOps(struct NativeA630Lifecycle *lifecycle,
     *ops = (struct NativeA630BoardOps){};
     if (lifecycle == NULL || lifecycle->board == NULL ||
         lifecycle->gmu == NULL || lifecycle->gmu_boot == NULL ||
+        lifecycle->smmu == NULL || lifecycle->smmu_config == NULL ||
         lifecycle->profile == NULL || lifecycle->firmware == NULL ||
         lifecycle->views == NULL || lifecycle->wait_us == NULL ||
         lifecycle->gmu_memory.prepare == NULL ||
         lifecycle->gmu_memory.flush == NULL ||
         lifecycle->gmu_memory.release == NULL ||
-        lifecycle->program_smmu == NULL) {
+        lifecycle->smmu_config->profile != lifecycle->profile) {
         return -1;
     }
     ops->cookie = lifecycle;

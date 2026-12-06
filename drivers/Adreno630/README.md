@@ -26,7 +26,10 @@ prototype without enabling a runtime GPU service yet. It currently provides:
   route, observes it, and faults the stream before disabling the bank;
 - a lifecycle bridge that runs the real board reserve and GMU qualification
   gates, the real legacy-GMU cold start and HFI-ready gate, with GMU shutdown
-  ordered before board quiesce; GPU-stream SMMU programming remains injected;
+  ordered behind GPU-stream SMMU teardown and before board quiesce. The bridge
+  prepares, programs, attaches and observes the exact GPU stream through the
+  shared SMMU component; once the context is touched, its tables remain owned
+  and cannot be recycled by the lifecycle;
 - the fixed board/core bring-up ordering and failure cleanup.
 
 The board, GMU, cold-start and SMMU adapters are not wired into the runtime

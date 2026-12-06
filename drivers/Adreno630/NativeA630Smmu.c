@@ -208,8 +208,8 @@ NativeA630SmmuProgramContext(struct NativeA630Smmu *smmu)
 {
     const ArmSmmu4KStream route = {
         .slot = NativeA630GpuSmmuSlot,
-        .sid = smmu == NULL || smmu->profile == NULL ? 0 :
-            smmu->profile->gpu_stream
+        .sid = (uint16_t)(smmu == NULL || smmu->profile == NULL ? 0 :
+            smmu->profile->gpu_stream)
     };
     ArmSmmu4KStatus status;
 
@@ -249,8 +249,8 @@ NativeA630SmmuAttach(struct NativeA630Smmu *smmu)
 {
     const ArmSmmu4KStream route = {
         .slot = NativeA630GpuSmmuSlot,
-        .sid = smmu == NULL || smmu->profile == NULL ? 0 :
-            smmu->profile->gpu_stream
+        .sid = (uint16_t)(smmu == NULL || smmu->profile == NULL ? 0 :
+            smmu->profile->gpu_stream)
     };
     ArmSmmu4KStatus status;
 
