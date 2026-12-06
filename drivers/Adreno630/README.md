@@ -1,0 +1,45 @@
+# Adreno630
+
+Official-path kernel backend incubation for the Adreno 630 in the Xiaomi Mi 8
+(`dipper`, SDM845).
+
+## Current milestone
+
+This tree starts the migration away from the board-local `A630GpuProbe.c`
+prototype without enabling a runtime GPU service yet. It currently provides:
+
+- the hardware identities already qualified on Mi 8: `0x06030001`, GPU stream
+  0/context 2, GMU stream 5/context 1, MMIO windows, GMU log/HFI IOVAs;
+- the pinned GMU, SQE, ZAP MDT and ZAP B02 image sizes and FNV-1a identities;
+- a profile validator that rejects conflicting windows, streams and firmware;
+- a bounds-checked MMIO adapter for GCC, GPU, GPUCC, GMU, SMMU and the two PDC
+  apertures;
+- the fixed board/core bring-up ordering and failure cleanup.
+
+No kernel registration, MMIO write, SMMU activation, firmware execution or user
+client is enabled by this milestone.
+
+## Official integration target
+
+```text
+Metal
+  -> AdrenoMetal / metal2vulkan / Turnip
+  -> NativeAdreno user-client ABI
+  -> Adreno630 backend
+  -> shared ArmSmmu4K, AdrenoPM4 and VM/ring/submit components
+  -> A630 GPU
+```
+
+The A630 GMU/HFI path is legacy and cannot be substituted with the A740 modern
+GMU implementation. The next stage moves the qualified probe operations behind
+the board callbacks and replaces the current private page-table and user-client
+implementations with the official shared components.
+
+## Host verification
+
+```sh
+drivers/Adreno630/tests/run-host-tests.sh
+```
+
+Hardware observations and generated images are not source inputs. Vendor
+firmware remains outside Git and is checked by identity before use.

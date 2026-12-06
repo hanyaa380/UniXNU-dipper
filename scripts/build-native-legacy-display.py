@@ -347,7 +347,8 @@ while j < len(pa):
     elif not value.startswith('-W'):
         c.append(value)
     j += 1
-c += ['-Wall', '-Wextra', '-Werror', '-mgeneral-regs-only', '-I', str(ROOT / '.cache/xnu-work/osfmk'), '-I', str(KIT)]
+c += ['-Wall', '-Wextra', '-Werror', '-mgeneral-regs-only', '-I', str(ROOT / '.cache/xnu-work/osfmk'),
+      '-I', str(KIT), '-I', str(ROOT / 'drivers/Adreno630')]
 
 
 def compile_with(template, record, source, extra=()):
@@ -360,7 +361,8 @@ def compile_with(template, record, source, extra=()):
 probes = [KIT / 'LegacyDisplayProbe.cpp', KIT / 'HidInputProbe.cpp',
           KIT / 'KeyStoreProbe.cpp', KIT / 'A630GpuService.cpp']
 probe_objs = [compile_with(cpp, r, source) for source in probes]
-c_sources = [KIT / 'BootProcessProbe.c', KIT / 'BootUiTraceProbe.c', KIT / 'A630GpuProbe.c']
+c_sources = [KIT / 'BootProcessProbe.c', KIT / 'BootUiTraceProbe.c', KIT / 'A630GpuProbe.c',
+             ROOT / 'drivers/Adreno630/NativeA630Profile.c']
 probe_objs += [compile_with(c, pr, source) for source in c_sources]
 
 # The drivers: NativeHidInput through UniXNU's qualification of the original IOHIDDevice, then NativeKeyStoreEvents and the presenter.

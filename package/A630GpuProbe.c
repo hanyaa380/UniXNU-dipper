@@ -11,6 +11,7 @@
 #include <vm/memory_types.h>
 
 #include "A630GpuKernel.h"
+#include "NativeA630Profile.h"
 
 extern vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
 extern uint64_t kvtophys(vm_offset_t va);
@@ -97,17 +98,17 @@ extern int printf(const char *, ...);
 #define OOB_BOOT_SLUMBER_ACK     30u
 #define GMU_CM3_ITCM_W           0x0c00u
 #define GMU_CM3_DTCM_W           0x1c00u
-#define A630_GMU_FW_BYTES        0x8000u
+#define A630_GMU_FW_BYTES        NativeA630GmuFirmwareBytes
 #define A630_GMU_FW_WORDS        (A630_GMU_FW_BYTES / 4u)
-#define A630_GMU_FW_FNV1A        0xc7fe81d5u
+#define A630_GMU_FW_FNV1A        NativeA630GmuFirmwareFnv1a
 #define A630_GMU_LOG_IOVA        0x60005000ull
 #define A630_GMU_HFI_IOVA        0x60009000ull
 #define A630_GMU_HFI_BYTES       0x4000u
-#define A630_SQE_FILE_BYTES      29988u
-#define A630_SQE_FILE_FNV1A      0xa408da75u
+#define A630_SQE_FILE_BYTES      NativeA630SqeFirmwareBytes
+#define A630_SQE_FILE_FNV1A      NativeA630SqeFirmwareFnv1a
 #define A630_G3D_SMR_ENTRY       1u
 #define A630_G3D_CTX             2u
-#define A630_G3D_STREAM          0u
+#define A630_G3D_STREAM          NativeA630GpuStream
 #define A630_G3D_SQE_IOVA        0x10000000ull
 #define A630_G3D_RING_IOVA       0x10008000ull
 #define A630_G3D_MEMPTRS_IOVA    0x10010000ull
@@ -171,11 +172,11 @@ extern int printf(const char *, ...);
 #define A630_ZAP_REGION_PHYS     0x8c415000ull
 #define A630_ZAP_REGION_SIZE     0x2000u
 #define A630_ZAP_LOAD_BYTES      0x1000u
-#define A630_ZAP_MDT_BYTES       6684u
-#define A630_ZAP_MDT_FNV1A       0x48c8fc22u
+#define A630_ZAP_MDT_BYTES       NativeA630ZapMdtBytes
+#define A630_ZAP_MDT_FNV1A       NativeA630ZapMdtFnv1a
 #define A630_ZAP_MDT_SLOT_BYTES  0x2000u
-#define A630_ZAP_B02_BYTES       1820u
-#define A630_ZAP_B02_FNV1A       0xfba23a9fu
+#define A630_ZAP_B02_BYTES       NativeA630ZapB02Bytes
+#define A630_ZAP_B02_FNV1A       NativeA630ZapB02Fnv1a
 #define A630_ZAP_B02_SLOT_BYTES  0x1000u
 #define A630_SCM_FAST            (1ull << 31)
 #define A630_SCM_64              (1ull << 30)
@@ -292,9 +293,9 @@ static const struct a630_rs_write a630_rs_writes[] = {
 #define SMMU_CB_ATSR             0x8f0u
 #define A630_SMMU_ROWS           16u
 
-#define A630_GMU_CTX             1u
+#define A630_GMU_CTX             NativeA630GmuContextBank
 #define A630_GMU_SMR_ENTRY       0u
-#define A630_GMU_STREAM          5u
+#define A630_GMU_STREAM          NativeA630GmuStream
 #define A630_SMMU_SMR_VALID      (1u << 31)
 #define A630_SMMU_CBAR_S1        (1u << 16 | 3u << 8 | 0xfu << 12)
 #define A630_SMMU_CBA2R_VA64     1u
@@ -2259,7 +2260,7 @@ native_a630_gpu_kmd_parameter(uint32_t which, uint64_t *value)
 		*value = 1024 * 1024;
 		return true;
 	case 0x03:
-		*value = 0x06030001ull;
+		*value = NativeA630GpuChipId;
 		return true;
 	case 0x04:
 		*value = 710000000ull;
@@ -5063,8 +5064,16 @@ native_a630_gpu_probe(void)
 {
 	uint32_t enabled = 0;
 	volatile uint8_t *gcc;
+	enum NativeA630ProfileResult profile_result;
 
 	if (!PE_parse_boot_argn("a630-gpu", &enabled, sizeof(enabled)) || !enabled) {
+		return;
+	}
+	profile_result = NativeA630ValidateProfile(&NativeA630DefaultProfile);
+	if (profile_result != NativeA630ProfileOk) {
+		native_a630_gpu_status = 63;
+		printf("a630gpu: official profile rejected before MMIO: %u\n",
+		    (unsigned)profile_result);
 		return;
 	}
 
