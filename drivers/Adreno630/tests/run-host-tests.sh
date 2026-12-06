@@ -18,7 +18,12 @@ mkdir -p "$BUILD"
 "$CXX" -std=c++17 -Wall -Wextra -Werror -I"$COMPONENT" \
     "$COMPONENT/NativeA630Profile.c" "$COMPONENT/NativeA630Io.c" \
     "$COMPONENT/tests/test_io.c" -o "$BUILD/test-io"
+"$CXX" -std=c++17 -Wall -Wextra -Werror -I"$COMPONENT" \
+    "$COMPONENT/NativeA630Profile.c" "$COMPONENT/NativeA630Io.c" \
+    "$COMPONENT/NativeA630Board.c" "$COMPONENT/tests/test_board.c" \
+    -o "$BUILD/test-board"
 
 "$BUILD/test-profile"
 "$BUILD/test-bringup"
 "$BUILD/test-io"
+"$BUILD/test-board"

@@ -14,10 +14,14 @@ prototype without enabling a runtime GPU service yet. It currently provides:
 - a profile validator that rejects conflicting windows, streams and firmware;
 - a bounds-checked MMIO adapter for GCC, GPU, GPUCC, GMU, SMMU and the two PDC
   apertures;
+- a board clock/power reserve adapter that verifies the qualified GCC/GPUCC
+  path, selects the 200 MHz GMU clock, proves its always-on counter advances,
+  and restores every changed board bit on failure or quiesce;
 - the fixed board/core bring-up ordering and failure cleanup.
 
-No kernel registration, MMIO write, SMMU activation, firmware execution or user
-client is enabled by this milestone.
+The board adapter is not wired into the runtime probe yet. No kernel
+registration, SMMU activation, firmware execution or user client is enabled by
+this milestone.
 
 ## Official integration target
 
