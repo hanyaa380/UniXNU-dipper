@@ -363,7 +363,8 @@ probes = [KIT / 'LegacyDisplayProbe.cpp', KIT / 'HidInputProbe.cpp',
 probe_objs = [compile_with(cpp, r, source) for source in probes]
 c_sources = [KIT / 'BootProcessProbe.c', KIT / 'BootUiTraceProbe.c', KIT / 'A630GpuProbe.c',
              ROOT / 'drivers/Adreno630/NativeA630Profile.c',
-             ROOT / 'drivers/Adreno630/NativeA630Board.c']
+             ROOT / 'drivers/Adreno630/NativeA630Board.c',
+             ROOT / 'drivers/Adreno630/NativeA630Gmu.c']
 probe_objs += [compile_with(c, pr, source) for source in c_sources]
 
 # The drivers: NativeHidInput through UniXNU's qualification of the original IOHIDDevice, then NativeKeyStoreEvents and the presenter.

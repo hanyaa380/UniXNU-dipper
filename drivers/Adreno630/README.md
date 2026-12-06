@@ -17,9 +17,12 @@ prototype without enabling a runtime GPU service yet. It currently provides:
 - a board clock/power reserve adapter that verifies the qualified GCC/GPUCC
   path, selects the 200 MHz GMU clock, proves its always-on counter advances,
   and restores every changed board bit on failure or quiesce;
+- a legacy GMU qualification path that loads the complete 32 KiB image into
+  ITCM, writes all 15 pinned boot registers with readback, and restores every
+  changed word while CM3 remains in reset;
 - the fixed board/core bring-up ordering and failure cleanup.
 
-The board adapter is not wired into the runtime probe yet. No kernel
+The board and GMU adapters are not wired into the runtime probe yet. No kernel
 registration, SMMU activation, firmware execution or user client is enabled by
 this milestone.
 
