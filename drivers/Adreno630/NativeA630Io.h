@@ -22,8 +22,12 @@ struct NativeA630Io {
     void *cookie;
     int (*read32)(void *cookie, enum NativeA630WindowKind window, size_t offset,
         uint32_t *value);
+    int (*read64)(void *cookie, enum NativeA630WindowKind window, size_t offset,
+        uint64_t *value);
     int (*write32)(void *cookie, enum NativeA630WindowKind window, size_t offset,
         uint32_t value);
+    int (*write64)(void *cookie, enum NativeA630WindowKind window, size_t offset,
+        uint64_t value);
     int (*barrier)(void *cookie);
 };
 
@@ -37,8 +41,12 @@ int NativeA630IoBind(const struct NativeA630Profile *profile,
 /* Convenience wrappers for callers that want the current adapter operations. */
 int NativeA630IoRead32(const struct NativeA630Io *io,
     enum NativeA630WindowKind window, size_t offset, uint32_t *value);
+int NativeA630IoRead64(const struct NativeA630Io *io,
+    enum NativeA630WindowKind window, size_t offset, uint64_t *value);
 int NativeA630IoWrite32(const struct NativeA630Io *io,
     enum NativeA630WindowKind window, size_t offset, uint32_t value);
+int NativeA630IoWrite64(const struct NativeA630Io *io,
+    enum NativeA630WindowKind window, size_t offset, uint64_t value);
 int NativeA630IoBarrier(const struct NativeA630Io *io);
 
 #ifdef __cplusplus

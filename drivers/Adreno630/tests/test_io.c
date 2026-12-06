@@ -15,7 +15,7 @@ alignas(4) static uint8_t gcc_window[0x1f0000];
 alignas(4) static uint8_t gpu[0x40000];
 alignas(4) static uint8_t gpucc[0x9000];
 alignas(4) static uint8_t gmu[0x30000];
-alignas(4) static uint8_t smmu[0x10000];
+alignas(8) static uint8_t smmu[0x10000];
 alignas(4) static uint8_t pdc[0x10000];
 alignas(4) static uint8_t sequence[0x10000];
 
@@ -35,9 +35,11 @@ main(void)
     struct NativeA630IoStorage storage = {};
     struct NativeA630Io io = {};
     uint32_t value = 0;
+    uint64_t value64 = 0;
 
     CHECK(NativeA630IoBind(&NativeA630DefaultProfile, views, &storage, &io) == 0);
-    CHECK(io.cookie == &storage && io.read32 && io.write32 && io.barrier);
+    CHECK(io.cookie == &storage && io.read32 && io.read64 && io.write32 &&
+        io.write64 && io.barrier);
     CHECK(NativeA630IoWrite32(&io, NativeA630WindowGmu, 0x10, 0xabcdef01u) == 0);
     CHECK(NativeA630IoRead32(&io, NativeA630WindowGmu, 0x10, &value) == 0);
     CHECK(value == 0xabcdef01u);
@@ -48,19 +50,31 @@ main(void)
         0x55aa55aau) == 0);
     CHECK(NativeA630IoRead32(&io, NativeA630WindowSmmu, sizeof(smmu) - 4,
         &value) == 0 && value == 0x55aa55aau);
+    CHECK(NativeA630IoWrite64(&io, NativeA630WindowSmmu, 0x20,
+        UINT64_C(0x123456789abcdef0)) == 0);
+    CHECK(NativeA630IoRead64(&io, NativeA630WindowSmmu, 0x20,
+        &value64) == 0 && value64 == UINT64_C(0x123456789abcdef0));
     CHECK(NativeA630IoRead32(&io, NativeA630WindowGmu, sizeof(gmu), &value) == 1);
     CHECK(NativeA630IoWrite32(&io, NativeA630WindowGmu, 2, 1) == 1);
+    CHECK(NativeA630IoRead64(&io, NativeA630WindowGmu, 4, &value64) == 1);
+    CHECK(NativeA630IoWrite64(&io, NativeA630WindowGmu, 6, 1) == 1);
     CHECK(NativeA630IoWrite32(&io,
         (enum NativeA630WindowKind)NativeA630WindowCount, 0, 1) == 1);
     CHECK(NativeA630IoRead32(&io, NativeA630WindowGmu, 0, NULL) == 1);
     CHECK(NativeA630IoRead32(NULL, NativeA630WindowGmu, 0, &value) == 1);
     CHECK(NativeA630IoWrite32(NULL, NativeA630WindowGmu, 0, 1) == 1);
+    CHECK(NativeA630IoRead64(NULL, NativeA630WindowGmu, 0, &value64) == 1);
+    CHECK(NativeA630IoWrite64(NULL, NativeA630WindowGmu, 0, 1) == 1);
     CHECK(NativeA630IoBarrier(&io) == 0);
     CHECK(NativeA630IoBarrier(NULL) == 1);
 
     for (size_t index = 0; index < NativeA630WindowCount; index++) {
         bad[index] = views[index];
     }
+    bad[NativeA630WindowSmmu].base = smmu + 4;
+    CHECK(NativeA630IoBind(&NativeA630DefaultProfile, bad, &storage, &io) == 0);
+    CHECK(NativeA630IoRead64(&io, NativeA630WindowSmmu, 0x20, &value64) == 1);
+    bad[NativeA630WindowSmmu] = views[NativeA630WindowSmmu];
     bad[NativeA630WindowGmu].base = NULL;
     CHECK(NativeA630IoBind(&NativeA630DefaultProfile, bad, &storage, &io) == 1);
     bad[NativeA630WindowGmu] = views[NativeA630WindowGmu];

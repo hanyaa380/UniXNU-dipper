@@ -348,7 +348,8 @@ while j < len(pa):
         c.append(value)
     j += 1
 c += ['-Wall', '-Wextra', '-Werror', '-mgeneral-regs-only', '-I', str(ROOT / '.cache/xnu-work/osfmk'),
-      '-I', str(KIT), '-I', str(ROOT / 'drivers/Adreno630')]
+      '-I', str(KIT), '-I', str(ROOT / 'drivers/Adreno630'),
+      '-I', str(ROOT / 'kits/ArmSmmu4K')]
 
 
 def compile_with(template, record, source, extra=()):
@@ -367,6 +368,11 @@ c_sources = [KIT / 'BootProcessProbe.c', KIT / 'BootUiTraceProbe.c', KIT / 'A630
              ROOT / 'drivers/Adreno630/NativeA630Gmu.c',
              ROOT / 'drivers/Adreno630/NativeA630Rsc.c',
              ROOT / 'drivers/Adreno630/NativeA630GmuBoot.c',
+             ROOT / 'drivers/Adreno630/NativeA630Smmu.c',
+             ROOT / 'kits/ArmSmmu4K/ArmSmmu4K.c',
+             ROOT / 'kits/ArmSmmu4K/ArmSmmu4KContext.c',
+             ROOT / 'kits/ArmSmmu4K/ArmSmmu4KProgram.c',
+             ROOT / 'kits/ArmSmmu4K/ArmSmmu4KStreams.c',
              ROOT / 'drivers/Adreno630/NativeA630Lifecycle.c']
 probe_objs += [compile_with(c, pr, source) for source in c_sources]
 

@@ -20,14 +20,20 @@ prototype without enabling a runtime GPU service yet. It currently provides:
 - a legacy GMU qualification path that loads the complete 32 KiB image into
   ITCM, writes all 15 pinned boot registers with readback, and restores every
   changed word while CM3 remains in reset;
+- an A630 GPU-stream SMMU adapter over the pinned shared `ArmSmmu4K` component:
+  it builds inactive native-4K tables, requires the exact GPU SMR slot 1 / SID
+  0 / context bank 2 route to be faulting, programs and attaches that one
+  route, observes it, and faults the stream before disabling the bank;
 - a lifecycle bridge that runs the real board reserve and GMU qualification
   gates, the real legacy-GMU cold start and HFI-ready gate, with GMU shutdown
   ordered before board quiesce; GPU-stream SMMU programming remains injected;
 - the fixed board/core bring-up ordering and failure cleanup.
 
-The board, GMU and cold-start adapters are not wired into the runtime probe
-yet. No kernel registration, GPU-stream SMMU activation, command submission or
-user client is enabled by this milestone.
+The board, GMU, cold-start and SMMU adapters are not wired into the runtime
+probe yet. The SMMU host tests use a register peer and table allocator fixture;
+they do not prove real cache coherency, power, fault delivery or translation.
+No kernel registration, GPU-stream SMMU activation, command submission or user
+client is enabled by this milestone.
 
 ## Official integration target
 

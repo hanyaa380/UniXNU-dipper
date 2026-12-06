@@ -30,6 +30,29 @@ native_a630_checked(struct NativeA630IoStorage *state,
 }
 
 static int
+native_a630_checked64(struct NativeA630IoStorage *state,
+    enum NativeA630WindowKind window, size_t offset)
+{
+    const struct NativeA630WindowView *view;
+    const struct NativeA630Window *limit;
+
+    if (state == NULL || (unsigned)window >= NativeA630WindowCount ||
+        (offset & 7u) != 0) {
+        return 1;
+    }
+    view = &state->views[window];
+    limit = &state->limits[window];
+    if (view->base == NULL ||
+        (((uintptr_t)view->base + offset) & 7u) != 0 || offset > view->bytes ||
+        view->bytes - offset < sizeof(uint64_t) ||
+        offset > limit->bytes ||
+        limit->bytes - offset < sizeof(uint64_t)) {
+        return 1;
+    }
+    return 0;
+}
+
+static int
 native_a630_read32(void *cookie, enum NativeA630WindowKind window,
     size_t offset, uint32_t *value)
 {
@@ -43,6 +66,19 @@ native_a630_read32(void *cookie, enum NativeA630WindowKind window,
 }
 
 static int
+native_a630_read64(void *cookie, enum NativeA630WindowKind window,
+    size_t offset, uint64_t *value)
+{
+    struct NativeA630IoStorage *state = native_a630_state(cookie);
+
+    if (value == NULL || native_a630_checked64(state, window, offset) != 0) {
+        return 1;
+    }
+    *value = *(volatile uint64_t *)(state->views[window].base + offset);
+    return 0;
+}
+
+static int
 native_a630_write32(void *cookie, enum NativeA630WindowKind window,
     size_t offset, uint32_t value)
 {
@@ -52,6 +88,19 @@ native_a630_write32(void *cookie, enum NativeA630WindowKind window,
         return 1;
     }
     *(volatile uint32_t *)(state->views[window].base + offset) = value;
+    return 0;
+}
+
+static int
+native_a630_write64(void *cookie, enum NativeA630WindowKind window,
+    size_t offset, uint64_t value)
+{
+    struct NativeA630IoStorage *state = native_a630_state(cookie);
+
+    if (native_a630_checked64(state, window, offset) != 0) {
+        return 1;
+    }
+    *(volatile uint64_t *)(state->views[window].base + offset) = value;
     return 0;
 }
 
@@ -84,7 +133,9 @@ NativeA630IoBind(const struct NativeA630Profile *profile,
     }
     io->cookie = storage;
     io->read32 = native_a630_read32;
+    io->read64 = native_a630_read64;
     io->write32 = native_a630_write32;
+    io->write64 = native_a630_write64;
     io->barrier = native_a630_barrier;
     return 0;
 }
@@ -100,6 +151,16 @@ NativeA630IoRead32(const struct NativeA630Io *io,
 }
 
 int
+NativeA630IoRead64(const struct NativeA630Io *io,
+    enum NativeA630WindowKind window, size_t offset, uint64_t *value)
+{
+    if (io == NULL || io->read64 == NULL) {
+        return 1;
+    }
+    return io->read64(io->cookie, window, offset, value);
+}
+
+int
 NativeA630IoWrite32(const struct NativeA630Io *io,
     enum NativeA630WindowKind window, size_t offset, uint32_t value)
 {
@@ -107,6 +168,16 @@ NativeA630IoWrite32(const struct NativeA630Io *io,
         return 1;
     }
     return io->write32(io->cookie, window, offset, value);
+}
+
+int
+NativeA630IoWrite64(const struct NativeA630Io *io,
+    enum NativeA630WindowKind window, size_t offset, uint64_t value)
+{
+    if (io == NULL || io->write64 == NULL) {
+        return 1;
+    }
+    return io->write64(io->cookie, window, offset, value);
 }
 
 int

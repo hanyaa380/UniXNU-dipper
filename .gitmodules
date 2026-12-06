@@ -1,0 +1,3 @@
+[submodule "kits/ArmSmmu4K"]
+	path = kits/ArmSmmu4K
+	url = https://github.com/UniXNU/ArmSmmu4K.git

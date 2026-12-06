@@ -3,12 +3,14 @@ set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../../.." && pwd)
 COMPONENT="$ROOT/drivers/Adreno630"
+SMMU="$ROOT/kits/ArmSmmu4K"
 BUILD=${TMPDIR:-/tmp}/native-a630-host-tests.$$
 
 trap 'rm -rf "$BUILD"' EXIT HUP INT TERM
 mkdir -p "$BUILD"
 
 : "${CXX:=c++}"
+: "${CC:=cc}"
 "$CXX" -std=c++17 -Wall -Wextra -Werror -I"$COMPONENT" \
     "$COMPONENT/NativeA630Profile.c" "$COMPONENT/tests/test_profile.c" \
     -o "$BUILD/test-profile"
@@ -41,6 +43,12 @@ mkdir -p "$BUILD"
     "$COMPONENT/NativeA630Rsc.c" "$COMPONENT/NativeA630GmuBoot.c" \
     "$COMPONENT/NativeA630Bringup.c" "$COMPONENT/NativeA630Lifecycle.c" \
     "$COMPONENT/tests/test_lifecycle.c" -o "$BUILD/test-lifecycle"
+"$CC" -std=c11 -Wall -Wextra -Werror -I"$COMPONENT" -I"$SMMU" \
+    "$COMPONENT/NativeA630Profile.c" "$COMPONENT/NativeA630Io.c" \
+    "$COMPONENT/NativeA630Smmu.c" "$SMMU/ArmSmmu4K.c" \
+    "$SMMU/ArmSmmu4KContext.c" "$SMMU/ArmSmmu4KProgram.c" \
+    "$SMMU/ArmSmmu4KStreams.c" "$COMPONENT/tests/test_smmu.c" \
+    -o "$BUILD/test-smmu"
 
 "$BUILD/test-profile"
 "$BUILD/test-bringup"
@@ -50,3 +58,4 @@ mkdir -p "$BUILD"
 "$BUILD/test-rsc"
 "$BUILD/test-gmuboot"
 "$BUILD/test-lifecycle"
+"$BUILD/test-smmu"
