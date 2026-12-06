@@ -21,12 +21,13 @@ prototype without enabling a runtime GPU service yet. It currently provides:
   ITCM, writes all 15 pinned boot registers with readback, and restores every
   changed word while CM3 remains in reset;
 - a lifecycle bridge that runs the real board reserve and GMU qualification
-  gates before the still-injected cold-start and SMMU callbacks;
+  gates, the real legacy-GMU cold start and HFI-ready gate, with GMU shutdown
+  ordered before board quiesce; GPU-stream SMMU programming remains injected;
 - the fixed board/core bring-up ordering and failure cleanup.
 
-The board and GMU adapters are not wired into the runtime probe yet. No kernel
-registration, SMMU activation, firmware execution or user client is enabled by
-this milestone.
+The board, GMU and cold-start adapters are not wired into the runtime probe
+yet. No kernel registration, GPU-stream SMMU activation, command submission or
+user client is enabled by this milestone.
 
 ## Official integration target
 

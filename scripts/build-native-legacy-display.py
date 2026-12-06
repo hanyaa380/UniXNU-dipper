@@ -365,6 +365,8 @@ c_sources = [KIT / 'BootProcessProbe.c', KIT / 'BootUiTraceProbe.c', KIT / 'A630
              ROOT / 'drivers/Adreno630/NativeA630Profile.c',
              ROOT / 'drivers/Adreno630/NativeA630Board.c',
              ROOT / 'drivers/Adreno630/NativeA630Gmu.c',
+             ROOT / 'drivers/Adreno630/NativeA630Rsc.c',
+             ROOT / 'drivers/Adreno630/NativeA630GmuBoot.c',
              ROOT / 'drivers/Adreno630/NativeA630Lifecycle.c']
 probe_objs += [compile_with(c, pr, source) for source in c_sources]
 

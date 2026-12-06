@@ -40,9 +40,25 @@ static int
 native_a630_lifecycle_boot_gmu(void *cookie)
 {
     struct NativeA630Lifecycle *lifecycle = native_a630_lifecycle(cookie);
+    struct NativeA630GmuBootConfig config;
 
-    return lifecycle == NULL || lifecycle->boot_gmu == NULL ?
-        -1 : lifecycle->boot_gmu(lifecycle->boot_cookie);
+    if (lifecycle == NULL || lifecycle->gmu_boot == NULL ||
+        lifecycle->firmware == NULL || lifecycle->gmu == NULL ||
+        lifecycle->board == NULL || lifecycle->profile == NULL ||
+        lifecycle->wait_us == NULL) {
+        return NativeA630GmuBootNull;
+    }
+    config = (struct NativeA630GmuBootConfig){
+        .profile = lifecycle->profile,
+        .io = &lifecycle->board->io,
+        .qualification = lifecycle->gmu,
+        .firmware = lifecycle->firmware->gmu,
+        .firmware_bytes = lifecycle->firmware->gmu_bytes,
+        .memory = lifecycle->gmu_memory,
+        .wait_cookie = lifecycle->wait_cookie,
+        .wait_us = lifecycle->wait_us
+    };
+    return (int)NativeA630GmuBootStart(lifecycle->gmu_boot, &config);
 }
 
 static int
@@ -58,9 +74,21 @@ static int
 native_a630_lifecycle_quiesce(void *cookie)
 {
     struct NativeA630Lifecycle *lifecycle = native_a630_lifecycle(cookie);
+    int status;
 
-    return lifecycle == NULL || lifecycle->board == NULL ?
-        -1 : (int)NativeA630BoardQuiesce(lifecycle->board);
+    if (lifecycle == NULL || lifecycle->board == NULL ||
+        lifecycle->gmu_boot == NULL) {
+        return -1;
+    }
+    if (lifecycle->gmu_boot->running) {
+        status = (int)NativeA630GmuBootStop(lifecycle->gmu_boot);
+        if (status != 0) {
+            return status;
+        }
+    } else if (lifecycle->gmu_boot->memory_prepared) {
+        return NativeA630GmuBootState;
+    }
+    return (int)NativeA630BoardQuiesce(lifecycle->board);
 }
 
 int
@@ -72,9 +100,12 @@ NativeA630LifecycleBoardOps(struct NativeA630Lifecycle *lifecycle,
     }
     *ops = (struct NativeA630BoardOps){};
     if (lifecycle == NULL || lifecycle->board == NULL ||
-        lifecycle->gmu == NULL || lifecycle->profile == NULL ||
-        lifecycle->firmware == NULL || lifecycle->views == NULL ||
-        lifecycle->wait_us == NULL || lifecycle->boot_gmu == NULL ||
+        lifecycle->gmu == NULL || lifecycle->gmu_boot == NULL ||
+        lifecycle->profile == NULL || lifecycle->firmware == NULL ||
+        lifecycle->views == NULL || lifecycle->wait_us == NULL ||
+        lifecycle->gmu_memory.prepare == NULL ||
+        lifecycle->gmu_memory.flush == NULL ||
+        lifecycle->gmu_memory.release == NULL ||
         lifecycle->program_smmu == NULL) {
         return -1;
     }

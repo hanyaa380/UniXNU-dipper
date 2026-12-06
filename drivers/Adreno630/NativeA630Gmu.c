@@ -6,32 +6,26 @@
 enum {
     GpuccGxGdscr = 0x100cu,
     GdscPowerOn = 1u << 31,
-    GdscrSwCollapse = 1u << 0,
-    GmuRpmhCtrlWord = 0x50e8u
+    GdscrSwCollapse = 1u << 0
 };
 
-struct NativeA630GmuBootRegister {
-    uint32_t word;
-    uint32_t value;
-};
-
-static const struct NativeA630GmuBootRegister
-    native_a630_gmu_boot_registers[NativeA630GmuBootRegisterCount] = {
-    { 0x51ccu, 1u },
-    { 0x501cu, 0u },
-    { 0x5001u, 2u },
-    { 0x5185u, 0x60009000u },
-    { 0x5184u, 1u },
-    { 0x9311u, 0x802800a0u },
-    { 0x502du, 0x4052u },
-    { 0x5182u, 0x6030100u },
-    { 0x5100u, 0x60005003u },
-    { 0x4c0fu, 1u },
-    { 0x4c00u, 1u },
-    { 0x4c01u, 1u },
-    { 0x50c0u, 0x09c40400u },
-    { GmuRpmhCtrlWord, 0xf11u },
-    { 0x5101u, 0u }
+const struct NativeA630GmuBootRegister
+    NativeA630GmuBootRegisters[NativeA630GmuBootRegisterCount] = {
+    { 0x51ccu, 1u, 0u },
+    { 0x501cu, 0u, 0u },
+    { 0x5001u, 2u, 0u },
+    { 0x5185u, 0x60009000u, 0u },
+    { 0x5184u, 1u, 0u },
+    { 0x9311u, 0x802800a0u, 0u },
+    { 0x502du, 0x4052u, 0u },
+    { 0x5182u, 0x6030100u, 0u },
+    { 0x5100u, 0x60005003u, 0u },
+    { 0x4c0fu, 1u, 0u },
+    { 0x4c00u, 1u, 0u },
+    { 0x4c01u, 1u, 0u },
+    { 0x50c0u, 0x09c40400u, 0u },
+    { 0x50e8u, 0xf11u, NativeA630GmuBootRegisterMerge },
+    { 0x5101u, 0u, 0u }
 };
 
 static uint32_t
@@ -78,7 +72,7 @@ native_a630_gmu_restore(struct NativeA630Gmu *gmu, const struct NativeA630Io *io
     for (uint32_t index = gmu->boot_backed_up; index > 0; index--) {
         uint32_t at = index - 1;
         uint32_t offset = native_a630_word_offset(
-            native_a630_gmu_boot_registers[at].word);
+            NativeA630GmuBootRegisters[at].word);
 
         if ((result = native_a630_gmu_write(io, NativeA630WindowGmu, offset,
             gmu->boot_backup[at])) != NativeA630GmuOk) {
@@ -198,7 +192,7 @@ NativeA630GmuQualify(struct NativeA630Gmu *gmu, const struct NativeA630Io *io,
     }
     for (uint32_t at = 0; at < gmu->boot_registers; at++) {
         if ((result = native_a630_gmu_read(gmu, io, NativeA630WindowGmu,
-            native_a630_word_offset(native_a630_gmu_boot_registers[at].word),
+            native_a630_word_offset(NativeA630GmuBootRegisters[at].word),
             &gmu->boot_backup[at])) != NativeA630GmuOk) {
             return native_a630_gmu_fail(gmu, io, result);
         }
@@ -232,10 +226,11 @@ NativeA630GmuQualify(struct NativeA630Gmu *gmu, const struct NativeA630Io *io,
     gmu->mismatches = 0;
     for (uint32_t at = 0; at < gmu->boot_registers; at++) {
         uint32_t offset = native_a630_word_offset(
-            native_a630_gmu_boot_registers[at].word);
-        uint32_t want = native_a630_gmu_boot_registers[at].value;
+            NativeA630GmuBootRegisters[at].word);
+        uint32_t want = NativeA630GmuBootRegisters[at].value;
 
-        if (native_a630_gmu_boot_registers[at].word == GmuRpmhCtrlWord) {
+        if ((NativeA630GmuBootRegisters[at].flags &
+            NativeA630GmuBootRegisterMerge) != 0u) {
             want |= gmu->boot_backup[at];
         }
         if ((result = native_a630_gmu_write(io, NativeA630WindowGmu, offset,

@@ -30,6 +30,10 @@ enum {
     GpuccGmuRcgCfg = 0x1124u,
     GmuResetOffset = 0x5000u * 4u,
     GmuCounterLo = 0x5088u * 4u,
+    GmuFwInitOffset = 0x501cu * 4u,
+    GmuHfiStatusOffset = 0x5180u * 4u,
+    RsccBusyOffset = 0x23000u + 0x101u * 4u,
+    PdcEnableOffset = 0x1140u * 4u,
     CbcrEnable = 1u << 0,
     CbcrOff = 1u << 31,
     GdscPowerOn = 1u << 31,
@@ -56,12 +60,17 @@ alignas(4) static uint8_t gmu_firmware[NativeA630GmuFirmwareBytes];
 alignas(4) static uint8_t sqe_firmware[NativeA630SqeFirmwareBytes];
 alignas(4) static uint8_t zap_mdt_firmware[NativeA630ZapMdtBytes];
 alignas(4) static uint8_t zap_b02_firmware[NativeA630ZapB02Bytes];
+alignas(4) static uint8_t dma_block[0x10000];
 static struct NativeA630Gmu gmu_state;
 
 struct Fixture {
     int steps[StepCount];
     size_t count;
     int fail_step;
+    struct NativeA630GmuBoot *gmu_boot;
+    bool answer_init;
+    bool answer_hfi;
+    size_t releases;
 };
 
 static const struct NativeA630WindowView views[NativeA630WindowCount] = {
@@ -92,7 +101,8 @@ record(struct Fixture *fixture, int step)
 static int
 fake_wait(void *cookie, uint32_t microseconds)
 {
-    (void)cookie;
+    struct Fixture *fixture = (struct Fixture *)cookie;
+
     (void)microseconds;
     *word(gcc_window, GccGpuMemnocGfx) &= ~CbcrOff;
     *word(gcc_window, GccGpuSnocDvmGfx) &= ~CbcrOff;
@@ -103,16 +113,54 @@ fake_wait(void *cookie, uint32_t microseconds)
     }
     *word(gpucc, GpuccGmuRcgCmd) &= ~(RcgCmdUpdate | RcgCmdRootOff);
     (*word(gmu_window, GmuCounterLo))++;
+    if (fixture->gmu_boot != NULL &&
+        fixture->gmu_boot->phase == NativeA630GmuBootPhaseFirmwareInit &&
+        fixture->answer_init) {
+        *word(gmu_window, GmuFwInitOffset) =
+            fixture->gmu_boot->init_want;
+    }
+    if (fixture->gmu_boot != NULL &&
+        fixture->gmu_boot->phase == NativeA630GmuBootPhaseHfi &&
+        fixture->answer_hfi) {
+        *word(gmu_window, GmuHfiStatusOffset) = 1u;
+    }
     return 0;
 }
 
 static int
-boot_gmu(void *cookie)
+prepare_memory(void *cookie, const struct NativeA630Profile *profile,
+    struct NativeA630GmuMemory *memory)
 {
-    if (!gmu_state.qualified || *word(gmu_window, GmuResetOffset) != 1u) {
-        return -20;
+    struct Fixture *fixture = (struct Fixture *)cookie;
+
+    if (profile == NULL || memory == NULL) {
+        return 1;
     }
-    return record((struct Fixture *)cookie, StepBoot);
+    *memory = (struct NativeA630GmuMemory){
+        .hfi = dma_block + 0x9000,
+        .hfi_bytes = profile->gmu_hfi_bytes,
+        .log = dma_block + 0x5000,
+        .log_bytes = NativeA630GmuLogBytes
+    };
+    return record(fixture, StepBoot);
+}
+
+static int
+flush_memory(void *cookie, const volatile void *base, size_t bytes)
+{
+    (void)cookie;
+    (void)base;
+    (void)bytes;
+    return 0;
+}
+
+static int
+release_memory(void *cookie)
+{
+    struct Fixture *fixture = (struct Fixture *)cookie;
+
+    fixture->releases++;
+    return 0;
 }
 
 static int
@@ -145,6 +193,7 @@ reset_hardware(void)
     memset(smmu, 0, sizeof(smmu));
     memset(pdc, 0, sizeof(pdc));
     memset(sequence, 0, sizeof(sequence));
+    memset(dma_block, 0, sizeof(dma_block));
     memset(gmu_firmware, 0, sizeof(gmu_firmware));
     memset(sqe_firmware, 0, sizeof(sqe_firmware));
     memset(zap_mdt_firmware, 0, sizeof(zap_mdt_firmware));
@@ -172,6 +221,8 @@ reset_hardware(void)
     *word(gpucc, GpuccCxoCbcr) = CbcrOff;
     *word(gmu_window, GmuResetOffset) = 1u;
     *word(gmu_window, GmuCounterLo) = 0x1000u;
+    *word(gmu_window, RsccBusyOffset) = 0u;
+    *word(pdc, PdcEnableOffset) = 1u;
 }
 
 static struct NativeA630BringupConfig
@@ -200,6 +251,7 @@ main(void)
 {
     struct Fixture fixture = {};
     struct NativeA630Board board = {};
+    struct NativeA630GmuBoot gmu_boot = {};
     struct NativeA630Lifecycle lifecycle = {};
     struct NativeA630BringupState state = {};
     struct NativeA630FirmwareImages images = {
@@ -226,18 +278,35 @@ main(void)
     lifecycle = (struct NativeA630Lifecycle){
         .board = &board,
         .gmu = &gmu_state,
+        .gmu_boot = &gmu_boot,
+        .gmu_memory = {
+            .cookie = &fixture,
+            .prepare = prepare_memory,
+            .flush = flush_memory,
+            .release = release_memory
+        },
         .profile = &NativeA630DefaultProfile,
         .firmware = &images,
         .views = views,
         .wait_cookie = &fixture,
         .wait_us = fake_wait,
-        .boot_cookie = &fixture,
-        .boot_gmu = boot_gmu,
         .smmu_cookie = &fixture,
         .program_smmu = program_smmu
     };
+    fixture.gmu_boot = &gmu_boot;
+    fixture.answer_init = true;
+    fixture.answer_hfi = true;
     config = make_config(&lifecycle, &images, &fixture);
-    CHECK(NativeA630BringupStart(&state, &config) == 0);
+    {
+        int status = NativeA630BringupStart(&state, &config);
+
+        if (status != 0) {
+            fprintf(stderr, "bringup status=%d board=%d gmu=%d gmu_boot=%d phase=%d steps=%zu\n",
+                status, (int)board.result, (int)gmu_state.result,
+                (int)gmu_boot.result, (int)gmu_boot.phase, fixture.count);
+        }
+        CHECK(status == 0);
+    }
     CHECK(state.ready && state.phase == NativeA630PhaseReady);
     CHECK(board.reserved && gmu_state.qualified);
     CHECK(fixture.count == 5);
@@ -246,14 +315,18 @@ main(void)
         fixture.steps[4] == StepPublish);
     CHECK(NativeA630BringupStop(&state, &config) == 0);
     CHECK(!board.reserved && board.quiesced && !state.ready);
+    CHECK(!gmu_boot.running && !gmu_boot.memory_prepared &&
+        fixture.releases == 1);
     CHECK(fixture.steps[5] == StepStopCp);
 
     fixture = (struct Fixture){};
     board = (struct NativeA630Board){};
     gmu_state = (struct NativeA630Gmu){};
+    gmu_boot = (struct NativeA630GmuBoot){};
     state = (struct NativeA630BringupState){};
     reset_hardware();
     *word(gmu_window, GmuResetOffset) = 0;
+    fixture.gmu_boot = &gmu_boot;
     before_memnoc = *word(gcc_window, GccGpuMemnocGfx);
     before_snoc = *word(gcc_window, GccGpuSnocDvmGfx);
     before_cx_gmu = *word(gpucc, GpuccCxGmuCbcr);
@@ -273,6 +346,23 @@ main(void)
         (before_cxo & CbcrEnable));
     CHECK(*word(gpucc, GpuccCxGdscr) == before_gdscr);
 
-    puts("PASS: A630 board and GMU qualification bridge the official lifecycle");
+    fixture = (struct Fixture){};
+    board = (struct NativeA630Board){};
+    gmu_state = (struct NativeA630Gmu){};
+    gmu_boot = (struct NativeA630GmuBoot){};
+    state = (struct NativeA630BringupState){};
+    reset_hardware();
+    fixture.gmu_boot = &gmu_boot;
+    fixture.answer_init = true;
+    fixture.answer_hfi = true;
+    fixture.fail_step = StepSmmu;
+    config = make_config(&lifecycle, &images, &fixture);
+    CHECK(NativeA630BringupStart(&state, &config) == -(int)StepSmmu);
+    CHECK(state.failed && state.quiesced && !state.ready);
+    CHECK(!gmu_boot.running && !gmu_boot.memory_prepared);
+    CHECK(fixture.releases == 1 && !board.reserved && board.quiesced);
+    CHECK(*word(gmu_window, GmuResetOffset) == 1u);
+
+    puts("PASS: A630 lifecycle cold-starts GMU and stops it before board quiesce");
     return 0;
 }

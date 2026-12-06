@@ -14,6 +14,19 @@ enum {
     NativeA630GmuBootRegisterCount = 15
 };
 
+enum NativeA630GmuBootRegisterFlags {
+    NativeA630GmuBootRegisterMerge = 1u << 0
+};
+
+struct NativeA630GmuBootRegister {
+    uint32_t word;
+    uint32_t value;
+    uint32_t flags;
+};
+
+extern const struct NativeA630GmuBootRegister
+    NativeA630GmuBootRegisters[NativeA630GmuBootRegisterCount];
+
 enum NativeA630GmuResult {
     NativeA630GmuOk = 0,
     NativeA630GmuNull,
