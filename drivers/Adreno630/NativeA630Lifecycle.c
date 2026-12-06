@@ -37,15 +37,30 @@ native_a630_lifecycle_qualify_gmu(void *cookie)
 }
 
 static int
+native_a630_lifecycle_hfi_sync(void *cookie, const volatile void *base,
+    size_t bytes)
+{
+    struct NativeA630Lifecycle *lifecycle = native_a630_lifecycle(cookie);
+
+    if (lifecycle == NULL || lifecycle->gmu_memory.flush == NULL) {
+        return -1;
+    }
+    return lifecycle->gmu_memory.flush(lifecycle->gmu_memory.cookie, base,
+        bytes);
+}
+
+static int
 native_a630_lifecycle_boot_gmu(void *cookie)
 {
     struct NativeA630Lifecycle *lifecycle = native_a630_lifecycle(cookie);
     struct NativeA630GmuBootConfig config;
+    struct NativeA630HfiConfig hfi_config;
+    int status;
 
     if (lifecycle == NULL || lifecycle->gmu_boot == NULL ||
         lifecycle->firmware == NULL || lifecycle->gmu == NULL ||
         lifecycle->board == NULL || lifecycle->profile == NULL ||
-        lifecycle->wait_us == NULL) {
+        lifecycle->wait_us == NULL || lifecycle->hfi == NULL) {
         return NativeA630GmuBootNull;
     }
     config = (struct NativeA630GmuBootConfig){
@@ -58,7 +73,25 @@ native_a630_lifecycle_boot_gmu(void *cookie)
         .wait_cookie = lifecycle->wait_cookie,
         .wait_us = lifecycle->wait_us
     };
-    return (int)NativeA630GmuBootStart(lifecycle->gmu_boot, &config);
+    status = (int)NativeA630GmuBootStart(lifecycle->gmu_boot, &config);
+    if (status != 0) {
+        return status;
+    }
+    hfi_config = lifecycle->hfi_config;
+    hfi_config.profile = lifecycle->profile;
+    hfi_config.io = &lifecycle->board->io;
+    hfi_config.shared = lifecycle->gmu_boot->memory.hfi;
+    hfi_config.shared_bytes = lifecycle->gmu_boot->memory.hfi_bytes;
+    hfi_config.memory = (struct NativeA630HfiMemoryOps){
+        .cookie = lifecycle,
+        .sync = native_a630_lifecycle_hfi_sync
+    };
+    hfi_config.wait_cookie = lifecycle->wait_cookie;
+    hfi_config.wait_us = lifecycle->wait_us;
+    if (hfi_config.poll_budget == 0u) {
+        hfi_config.poll_budget = NativeA630HfiDefaultPollBudget;
+    }
+    return (int)NativeA630HfiStart(lifecycle->hfi, &hfi_config);
 }
 
 static int
@@ -124,13 +157,16 @@ NativeA630LifecycleBoardOps(struct NativeA630Lifecycle *lifecycle,
     *ops = (struct NativeA630BoardOps){};
     if (lifecycle == NULL || lifecycle->board == NULL ||
         lifecycle->gmu == NULL || lifecycle->gmu_boot == NULL ||
-        lifecycle->smmu == NULL || lifecycle->smmu_config == NULL ||
+        lifecycle->hfi == NULL || lifecycle->smmu == NULL ||
+        lifecycle->smmu_config == NULL ||
         lifecycle->profile == NULL || lifecycle->firmware == NULL ||
         lifecycle->views == NULL || lifecycle->wait_us == NULL ||
         lifecycle->gmu_memory.prepare == NULL ||
         lifecycle->gmu_memory.flush == NULL ||
         lifecycle->gmu_memory.release == NULL ||
-        lifecycle->smmu_config->profile != lifecycle->profile) {
+        lifecycle->smmu_config->profile != lifecycle->profile ||
+        (lifecycle->hfi_config.profile != NULL &&
+        lifecycle->hfi_config.profile != lifecycle->profile)) {
         return -1;
     }
     ops->cookie = lifecycle;

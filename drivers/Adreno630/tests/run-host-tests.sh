@@ -41,6 +41,7 @@ mkdir -p "$BUILD"
     "$COMPONENT/NativeA630Profile.c" "$COMPONENT/NativeA630Io.c" \
     "$COMPONENT/NativeA630Board.c" "$COMPONENT/NativeA630Gmu.c" \
     "$COMPONENT/NativeA630Rsc.c" "$COMPONENT/NativeA630GmuBoot.c" \
+    "$COMPONENT/NativeA630Hfi.c" \
     "$COMPONENT/NativeA630Smmu.c" "$SMMU/ArmSmmu4K.c" \
     "$SMMU/ArmSmmu4KContext.c" "$SMMU/ArmSmmu4KProgram.c" \
     "$SMMU/ArmSmmu4KStreams.c" \
@@ -52,6 +53,10 @@ mkdir -p "$BUILD"
     "$SMMU/ArmSmmu4KContext.c" "$SMMU/ArmSmmu4KProgram.c" \
     "$SMMU/ArmSmmu4KStreams.c" "$COMPONENT/tests/test_smmu.c" \
     -o "$BUILD/test-smmu"
+"$CC" -std=c11 -Wall -Wextra -Werror -I"$COMPONENT" \
+    "$COMPONENT/NativeA630Profile.c" "$COMPONENT/NativeA630Io.c" \
+    "$COMPONENT/NativeA630Hfi.c" "$COMPONENT/tests/test_hfi.c" \
+    -o "$BUILD/test-hfi"
 
 "$BUILD/test-profile"
 "$BUILD/test-bringup"
@@ -62,3 +67,4 @@ mkdir -p "$BUILD"
 "$BUILD/test-gmuboot"
 "$BUILD/test-lifecycle"
 "$BUILD/test-smmu"
+"$BUILD/test-hfi"

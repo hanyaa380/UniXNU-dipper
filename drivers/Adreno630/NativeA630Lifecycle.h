@@ -5,6 +5,7 @@
 #include "NativeA630Bringup.h"
 #include "NativeA630Board.h"
 #include "NativeA630GmuBoot.h"
+#include "NativeA630Hfi.h"
 #include "NativeA630Smmu.h"
 
 #ifdef __cplusplus
@@ -19,6 +20,8 @@ struct NativeA630Lifecycle {
     struct NativeA630Board *board;
     struct NativeA630Gmu *gmu;
     struct NativeA630GmuBoot *gmu_boot;
+    struct NativeA630Hfi *hfi;
+    struct NativeA630HfiConfig hfi_config;
     struct NativeA630Smmu *smmu;
     const struct NativeA630SmmuConfig *smmu_config;
     struct NativeA630GmuMemoryOps gmu_memory;
@@ -29,8 +32,10 @@ struct NativeA630Lifecycle {
     int (*wait_us)(void *cookie, uint32_t microseconds);
 };
 
-/* Fills all four board callbacks. Returns zero only when every required object
- * and callback is present. The returned cookie is the lifecycle itself. */
+/* Fills all board callbacks. hfi_config supplies the HFI command data and
+ * timing policy; the lifecycle replaces its profile, board IO, shared HFI view,
+ * memory synchronization and wait callbacks at the exact post-cold-start
+ * boundary. Returns zero only when every required object is present. */
 int NativeA630LifecycleBoardOps(struct NativeA630Lifecycle *lifecycle,
     struct NativeA630BoardOps *ops);
 

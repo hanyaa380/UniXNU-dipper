@@ -20,23 +20,29 @@ prototype without enabling a runtime GPU service yet. It currently provides:
 - a legacy GMU qualification path that loads the complete 32 KiB image into
   ITCM, writes all 15 pinned boot registers with readback, and restores every
   changed word while CM3 remains in reset;
+- a legacy A630 HFI v1 start adapter that owns the prepared command/response
+  queues and performs the pinned `INIT`, `FW_VERSION`, fixed-layout
+  `PERF_TABLE`, `BW_TABLE`, `TEST` order with one matching ACK per command.
+  Stale ACKs and firmware error messages are consumed without losing the live
+  request; malformed queues, ACK errors and timeouts poison the session while
+  leaving queue memory retained for the caller's GMU shutdown;
 - an A630 GPU-stream SMMU adapter over the pinned shared `ArmSmmu4K` component:
   it builds inactive native-4K tables, requires the exact GPU SMR slot 1 / SID
   0 / context bank 2 route to be faulting, programs and attaches that one
   route, observes it, and faults the stream before disabling the bank;
 - a lifecycle bridge that runs the real board reserve and GMU qualification
-  gates, the real legacy-GMU cold start and HFI-ready gate, with GMU shutdown
-  ordered behind GPU-stream SMMU teardown and before board quiesce. The bridge
-  prepares, programs, attaches and observes the exact GPU stream through the
-  shared SMMU component; once the context is touched, its tables remain owned
-  and cannot be recycled by the lifecycle;
+  gates, the legacy-GMU cold start, the complete legacy HFI v1 handshake and
+  only then the exact GPU-stream SMMU sequence. GMU shutdown is ordered behind
+  GPU-stream SMMU teardown and before board quiesce; an HFI failure prevents
+  the SMMU from starting. Once the SMMU context is touched, its tables remain
+  owned and cannot be recycled by the lifecycle;
 - the fixed board/core bring-up ordering and failure cleanup.
 
-The board, GMU, cold-start and SMMU adapters are not wired into the runtime
-probe yet. The SMMU host tests use a register peer and table allocator fixture;
-they do not prove real cache coherency, power, fault delivery or translation.
-No kernel registration, GPU-stream SMMU activation, command submission or user
-client is enabled by this milestone.
+The board, GMU, HFI and SMMU adapters are not wired into the runtime probe yet.
+The host tests use a software GMU peer, SMMU register peer and table allocator
+fixture; they do not prove real firmware execution, cache coherency, power,
+fault delivery or translation. No kernel registration, GPU-stream SMMU
+activation, command submission or user client is enabled by this milestone.
 
 ## Official integration target
 

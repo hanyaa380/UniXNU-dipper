@@ -32,6 +32,7 @@ enum {
     GmuCounterLo = 0x5088u * 4u,
     GmuFwInitOffset = 0x501cu * 4u,
     GmuHfiStatusOffset = 0x5180u * 4u,
+    G2hIntrInfoOffset = 0x5192u * 4u,
     RsccBusyOffset = 0x23000u + 0x101u * 4u,
     PdcEnableOffset = 0x1140u * 4u,
     SmmuGr1 = 0x1000u,
@@ -49,6 +50,17 @@ enum {
     GdscrSwCollapse = 1u << 0,
     RcgCmdUpdate = 1u << 0,
     RcgCmdRootOff = 1u << 31,
+    HfiBase = 0x9000u,
+    HfiTableBytes = 24u,
+    HfiQueueHeaderBytes = 48u,
+    HfiQueueDataBytes = 0x1000u,
+    HfiQueueWords = 1024u,
+    HfiCommandQueue = 0u,
+    HfiResponseQueue = 1u,
+    HfiQueueReadIndexOffset = 40u,
+    HfiQueueWriteIndexOffset = 44u,
+    HfiAckId = 126u,
+    HfiMaxCommands = 5u,
     StepBoot = 1,
     StepSmmu,
     StepStartCp,
@@ -71,6 +83,37 @@ _Alignas(4) static uint8_t zap_mdt_firmware[NativeA630ZapMdtBytes];
 _Alignas(4) static uint8_t zap_b02_firmware[NativeA630ZapB02Bytes];
 _Alignas(4) static uint8_t dma_block[0x10000];
 _Alignas(4096) static uint64_t smmu_tables[SmmuTablePages * 512];
+static const struct NativeA630HfiPerformanceLevel hfi_gpu_levels[] = {
+    { 0u, 0u },
+    { 257000000u, 64u },
+    { 342000000u, 128u },
+    { 414000000u, 192u },
+    { 520000000u, 256u },
+    { 596000000u, 320u },
+    { 675000000u, 384u },
+    { 710000000u, 416u }
+};
+static const struct NativeA630HfiPerformanceLevel hfi_gmu_levels[] = {
+    { 0u, 0u },
+    { 200000000u, 48u },
+    { 400000000u, 128u }
+};
+static const struct NativeA630HfiBandwidth hfi_bandwidth = {
+    .level_count = 1u,
+    .cnoc_count = 3u,
+    .ddr_count = 3u,
+    .cnoc_wait_mask = 0x05u,
+    .ddr_wait_mask = 0x07u,
+    .cnoc_addresses = { 0x50034u, 0x5007cu, 0x5004cu, 0u, 0u, 0u },
+    .cnoc_data = {
+        { 0x40000000u, 0u, 0x40000000u, 0u, 0u, 0u },
+        { 0x60000001u, 0x20000001u, 0x60000001u, 0u, 0u, 0u }
+    },
+    .ddr_addresses = { 0x50000u, 0x5005cu, 0x5000cu, 0u, 0u, 0u, 0u, 0u },
+    .ddr_data = {
+        { 0x40000000u, 0x40000000u, 0x40000000u, 0u, 0u, 0u, 0u, 0u }
+    }
+};
 static struct NativeA630Gmu gmu_state;
 static struct NativeA630IoStorage smmu_io_storage;
 static struct NativeA630Io smmu_io;
@@ -80,8 +123,14 @@ struct Fixture {
     size_t count;
     int fail_step;
     struct NativeA630GmuBoot *gmu_boot;
+    struct NativeA630Hfi *hfi;
     bool answer_init;
     bool answer_hfi;
+    bool hfi_smmu_order;
+    unsigned hfi_commands;
+    unsigned hfi_drop_at;
+    unsigned hfi_fatal;
+    uint32_t hfi_ids[HfiMaxCommands];
     size_t releases;
     size_t smmu_acquires;
     size_t smmu_publishes;
@@ -104,6 +153,91 @@ static uint32_t *
 word(uint8_t *base, uint32_t offset)
 {
     return (uint32_t *)(void *)(base + offset);
+}
+
+static uint32_t *
+hfi_word(uint32_t offset)
+{
+    return word(dma_block, HfiBase + offset);
+}
+
+static uint32_t
+hfi_queue_header(uint32_t queue)
+{
+    return HfiTableBytes + queue * HfiQueueHeaderBytes;
+}
+
+static uint32_t
+hfi_queue_data(uint32_t queue)
+{
+    return HfiQueueDataBytes * (queue + 1u);
+}
+
+static int
+hfi_append_ack(struct Fixture *fixture, uint32_t command_header)
+{
+    uint32_t header = hfi_queue_header(HfiResponseQueue);
+    uint32_t read = *hfi_word(header + HfiQueueReadIndexOffset);
+    uint32_t write = *hfi_word(header + HfiQueueWriteIndexOffset);
+    uint32_t used = write >= read ? write - read :
+        HfiQueueWords - read + write;
+    uint32_t id = command_header & 0xffu;
+    uint32_t payload_words = id == 1u ? 1u : 0u;
+    uint32_t words = 3u + payload_words;
+    uint32_t sequence = (command_header >> 20) & 0xfffu;
+    uint32_t index = write;
+
+    if (words > HfiQueueWords - 1u - used) {
+        fixture->hfi_fatal = 1u;
+        return 1;
+    }
+    *hfi_word(hfi_queue_data(HfiResponseQueue) + index * 4u) =
+        (sequence << 20) | (words << 8) | HfiAckId;
+    index = (index + 1u) % HfiQueueWords;
+    *hfi_word(hfi_queue_data(HfiResponseQueue) + index * 4u) =
+        command_header;
+    index = (index + 1u) % HfiQueueWords;
+    *hfi_word(hfi_queue_data(HfiResponseQueue) + index * 4u) = 0u;
+    index = (index + 1u) % HfiQueueWords;
+    if (payload_words != 0u) {
+        *hfi_word(hfi_queue_data(HfiResponseQueue) + index * 4u) =
+            0x100a0000u;
+        index = (index + 1u) % HfiQueueWords;
+    }
+    *hfi_word(header + HfiQueueWriteIndexOffset) = index;
+    *word(gmu_window, G2hIntrInfoOffset) = 1u;
+    return 0;
+}
+
+static int
+hfi_process_command(struct Fixture *fixture)
+{
+    uint32_t header_at = hfi_queue_header(HfiCommandQueue);
+    uint32_t read = *hfi_word(header_at + HfiQueueReadIndexOffset);
+    uint32_t write = *hfi_word(header_at + HfiQueueWriteIndexOffset);
+    uint32_t header;
+    uint32_t words;
+    uint32_t index;
+    unsigned ordinal;
+
+    if (read == write) {
+        return 0;
+    }
+    header = *hfi_word(hfi_queue_data(HfiCommandQueue) + read * 4u);
+    words = (header >> 8) & 0xffu;
+    if (words == 0u || words > 160u || words > HfiQueueWords ||
+        fixture->hfi_commands >= HfiMaxCommands) {
+        fixture->hfi_fatal = 1u;
+        return 1;
+    }
+    ordinal = ++fixture->hfi_commands;
+    fixture->hfi_ids[ordinal - 1u] = header & 0xffu;
+    index = (read + words) % HfiQueueWords;
+    *hfi_word(header_at + HfiQueueReadIndexOffset) = index;
+    if (fixture->hfi_drop_at == ordinal) {
+        return 0;
+    }
+    return hfi_append_ack(fixture, header);
 }
 
 static int
@@ -165,9 +299,15 @@ prepare_memory(void *cookie, const struct NativeA630Profile *profile,
 static int
 flush_memory(void *cookie, const volatile void *base, size_t bytes)
 {
-    (void)cookie;
-    (void)base;
+    struct Fixture *fixture = (struct Fixture *)cookie;
+
     (void)bytes;
+    if (fixture == NULL || base != dma_block + HfiBase) {
+        return 0;
+    }
+    if (fixture->hfi != NULL) {
+        return hfi_process_command(fixture);
+    }
     return 0;
 }
 
@@ -188,6 +328,8 @@ acquire_smmu_tables(void *cookie, size_t minimum_pages,
     int status = record(fixture, StepSmmu);
 
     fixture->smmu_acquires++;
+    fixture->hfi_smmu_order = fixture->hfi != NULL &&
+        fixture->hfi->completed;
     if (status != 0 || pool == NULL || minimum_pages > SmmuTablePages) {
         return status != 0 ? status : 1;
     }
@@ -382,13 +524,31 @@ make_smmu_config(struct Fixture *fixture)
     };
 }
 
+static struct NativeA630HfiConfig
+make_hfi_config(void)
+{
+    return (struct NativeA630HfiConfig){
+        .debug_iova = 0x60001000u,
+        .debug_bytes = 0x4000u,
+        .boot_state = 1u,
+        .gpu_levels = hfi_gpu_levels,
+        .gpu_count = sizeof(hfi_gpu_levels) / sizeof(hfi_gpu_levels[0]),
+        .gmu_levels = hfi_gmu_levels,
+        .gmu_count = sizeof(hfi_gmu_levels) / sizeof(hfi_gmu_levels[0]),
+        .bandwidth = &hfi_bandwidth,
+        .poll_budget = NativeA630HfiDefaultPollBudget
+    };
+}
+
 int
 main(void)
 {
     struct Fixture fixture = {};
     struct NativeA630Board board = {};
     struct NativeA630GmuBoot gmu_boot = {};
+    struct NativeA630Hfi hfi_state = {};
     struct NativeA630Smmu smmu_state = {};
+    struct NativeA630HfiConfig hfi_config;
     struct NativeA630SmmuConfig smmu_config;
     struct NativeA630Lifecycle lifecycle = {};
     struct NativeA630BringupState state = {};
@@ -413,11 +573,14 @@ main(void)
     CHECK(NativeA630LifecycleBoardOps(&lifecycle, NULL) != 0);
 
     reset_hardware();
+    hfi_config = make_hfi_config();
     smmu_config = make_smmu_config(&fixture);
     lifecycle = (struct NativeA630Lifecycle){
         .board = &board,
         .gmu = &gmu_state,
         .gmu_boot = &gmu_boot,
+        .hfi = &hfi_state,
+        .hfi_config = hfi_config,
         .smmu = &smmu_state,
         .smmu_config = &smmu_config,
         .gmu_memory = {
@@ -433,6 +596,7 @@ main(void)
         .wait_us = fake_wait
     };
     fixture.gmu_boot = &gmu_boot;
+    fixture.hfi = &hfi_state;
     fixture.answer_init = true;
     fixture.answer_hfi = true;
     config = make_config(&lifecycle, &images, &fixture);
@@ -448,6 +612,12 @@ main(void)
     }
     CHECK(state.ready && state.phase == NativeA630PhaseReady);
     CHECK(board.reserved && gmu_state.qualified);
+    CHECK(hfi_state.completed && !hfi_state.poisoned);
+    CHECK(hfi_state.sequence == 5u && fixture.hfi_commands == 5u);
+    CHECK(fixture.hfi_ids[0] == 0u && fixture.hfi_ids[1] == 1u &&
+        fixture.hfi_ids[2] == 4u && fixture.hfi_ids[3] == 3u &&
+        fixture.hfi_ids[4] == 5u && fixture.hfi_fatal == 0u);
+    CHECK(fixture.hfi_smmu_order);
     CHECK(fixture.count == 5);
     CHECK(fixture.steps[0] == StepBoot && fixture.steps[1] == StepSmmu &&
         fixture.steps[2] == StepStartCp && fixture.steps[3] == StepRender &&
@@ -472,12 +642,14 @@ main(void)
     board = (struct NativeA630Board){};
     gmu_state = (struct NativeA630Gmu){};
     gmu_boot = (struct NativeA630GmuBoot){};
+    hfi_state = (struct NativeA630Hfi){};
     smmu_state = (struct NativeA630Smmu){};
     state = (struct NativeA630BringupState){};
     reset_hardware();
     smmu_config = make_smmu_config(&fixture);
     *word(gmu_window, GmuResetOffset) = 0;
     fixture.gmu_boot = &gmu_boot;
+    fixture.hfi = &hfi_state;
     before_memnoc = *word(gcc_window, GccGpuMemnocGfx);
     before_snoc = *word(gcc_window, GccGpuSnocDvmGfx);
     before_cx_gmu = *word(gpucc, GpuccCxGmuCbcr);
@@ -501,11 +673,13 @@ main(void)
     board = (struct NativeA630Board){};
     gmu_state = (struct NativeA630Gmu){};
     gmu_boot = (struct NativeA630GmuBoot){};
+    hfi_state = (struct NativeA630Hfi){};
     smmu_state = (struct NativeA630Smmu){};
     state = (struct NativeA630BringupState){};
     reset_hardware();
     smmu_config = make_smmu_config(&fixture);
     fixture.gmu_boot = &gmu_boot;
+    fixture.hfi = &hfi_state;
     fixture.answer_init = true;
     fixture.answer_hfi = true;
     fixture.fail_step = StepSmmu;
@@ -518,6 +692,32 @@ main(void)
         fixture.smmu_releases == 0 && !smmu_state.prepared);
     CHECK(*word(gmu_window, GmuResetOffset) == 1u);
 
-    puts("PASS: A630 lifecycle cold-starts GMU and stops it before board quiesce");
+    fixture = (struct Fixture){};
+    board = (struct NativeA630Board){};
+    gmu_state = (struct NativeA630Gmu){};
+    gmu_boot = (struct NativeA630GmuBoot){};
+    hfi_state = (struct NativeA630Hfi){};
+    smmu_state = (struct NativeA630Smmu){};
+    state = (struct NativeA630BringupState){};
+    reset_hardware();
+    smmu_config = make_smmu_config(&fixture);
+    fixture.gmu_boot = &gmu_boot;
+    fixture.hfi = &hfi_state;
+    fixture.answer_init = true;
+    fixture.answer_hfi = true;
+    fixture.hfi_drop_at = 2u;
+    lifecycle.hfi_config.poll_budget = 8u;
+    config = make_config(&lifecycle, &images, &fixture);
+    CHECK(NativeA630BringupStart(&state, &config) == NativeA630HfiTimeout);
+    CHECK(state.failed && state.quiesced && !state.ready);
+    CHECK(hfi_state.poisoned && hfi_state.stage == NativeA630HfiStageVersion);
+    CHECK(fixture.hfi_commands == 2u && fixture.hfi_fatal == 0u);
+    CHECK(!gmu_boot.running && !gmu_boot.memory_prepared);
+    CHECK(fixture.releases == 1 && !board.reserved && board.quiesced);
+    CHECK(fixture.smmu_acquires == 0 && !smmu_state.attempted &&
+        !smmu_state.prepared);
+    CHECK(*word(gmu_window, GmuResetOffset) == 1u);
+
+    puts("PASS: A630 lifecycle orders GMU, HFI and SMMU with failure cleanup");
     return 0;
 }
