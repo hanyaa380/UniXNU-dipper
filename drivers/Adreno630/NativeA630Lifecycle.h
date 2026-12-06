@@ -5,6 +5,7 @@
 #include "NativeA630Bringup.h"
 #include "NativeA630Board.h"
 #include "NativeA630GmuBoot.h"
+#include "NativeA630GxRail.h"
 #include "NativeA630Hfi.h"
 #include "NativeA630Smmu.h"
 
@@ -20,6 +21,7 @@ struct NativeA630Lifecycle {
     struct NativeA630Board *board;
     struct NativeA630Gmu *gmu;
     struct NativeA630GmuBoot *gmu_boot;
+    struct NativeA630GxRail *gx;
     struct NativeA630Hfi *hfi;
     struct NativeA630HfiConfig hfi_config;
     struct NativeA630Smmu *smmu;

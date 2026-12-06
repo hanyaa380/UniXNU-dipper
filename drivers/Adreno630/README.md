@@ -20,6 +20,12 @@ prototype without enabling a runtime GPU service yet. It currently provides:
 - a legacy GMU qualification path that loads the complete 32 KiB image into
   ITCM, writes all 15 pinned boot registers with readback, and restores every
   changed word while CM3 remains in reset;
+- a legacy GX rail adapter that follows Linux `a6xx_gmu_fw_start()` ordering:
+  after CM3 firmware init it selects the qualified `gfx.lvl` index 3 and
+  `mx.lvl` index 3 votes, requests BOOT_SLUMBER, validates the GX GDSCR alias,
+  enables SPTPRAC and waits for the qualified `0x28` state. Teardown retains,
+  disables SPTPRAC, requests slumber and requires RPMH power state `0x0f` plus
+  GPUCC GX collapse before restoring the saved control words;
 - a legacy A630 HFI v1 start adapter that owns the prepared command/response
   queues and performs the pinned `INIT`, `FW_VERSION`, fixed-layout
   `PERF_TABLE`, `BW_TABLE`, `TEST` order with one matching ACK per command.
@@ -31,11 +37,12 @@ prototype without enabling a runtime GPU service yet. It currently provides:
   0 / context bank 2 route to be faulting, programs and attaches that one
   route, observes it, and faults the stream before disabling the bank;
 - a lifecycle bridge that runs the real board reserve and GMU qualification
-  gates, the legacy-GMU cold start, the complete legacy HFI v1 handshake and
-  only then the exact GPU-stream SMMU sequence. GMU shutdown is ordered behind
-  GPU-stream SMMU teardown and before board quiesce; an HFI failure prevents
-  the SMMU from starting. Once the SMMU context is touched, its tables remain
-  owned and cannot be recycled by the lifecycle;
+  gates, CM3 firmware init, GX/SPTPRAC power, HFI control start, the complete
+  legacy HFI v1 handshake and only then the exact GPU-stream SMMU sequence.
+  Shutdown runs SMMU teardown, GX/SPTPRAC power-off and CM3 reset before board
+  quiesce; a GX or HFI failure prevents the SMMU from starting. Once the SMMU
+  context is touched, its tables remain owned and cannot be recycled by the
+  lifecycle;
 - the fixed board/core bring-up ordering and failure cleanup.
 
 The board, GMU, HFI and SMMU adapters are not wired into the runtime probe yet.

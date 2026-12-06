@@ -368,6 +368,7 @@ c_sources = [KIT / 'BootProcessProbe.c', KIT / 'BootUiTraceProbe.c', KIT / 'A630
              ROOT / 'drivers/Adreno630/NativeA630Gmu.c',
              ROOT / 'drivers/Adreno630/NativeA630Rsc.c',
              ROOT / 'drivers/Adreno630/NativeA630GmuBoot.c',
+             ROOT / 'drivers/Adreno630/NativeA630GxRail.c',
              ROOT / 'drivers/Adreno630/NativeA630Hfi.c',
              ROOT / 'drivers/Adreno630/NativeA630Smmu.c',
              ROOT / 'kits/ArmSmmu4K/ArmSmmu4K.c',

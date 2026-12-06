@@ -14,12 +14,14 @@ extern "C" {
  * identities already observed on hardware; it does not grant MMIO access or
  * prove that a firmware image is authentic. */
 enum {
-    NativeA630ExpectedProfileVersion = 1,
+    NativeA630ExpectedProfileVersion = 2,
     NativeA630GpuChipId = 0x06030001u,
     NativeA630GpuStream = 0u,
     NativeA630GmuStream = 5u,
     NativeA630GpuContextBank = 2u,
     NativeA630GmuContextBank = 1u,
+    NativeA630GxVoteIndex = 3u,
+    NativeA630MxVoteIndex = 3u,
     NativeA630GpuSmmuSlot = 1u,
     NativeA630GmuSmmuSlot = 0u,
     NativeA630SmmuInputBits = 39u,
@@ -74,6 +76,8 @@ struct NativeA630Profile {
     uint16_t gmu_stream;
     uint8_t gpu_context_bank;
     uint8_t gmu_context_bank;
+    uint8_t gx_vote_index;
+    uint8_t mx_vote_index;
     uint64_t gmu_log_iova;
     uint64_t gmu_hfi_iova;
     uint32_t gmu_hfi_bytes;

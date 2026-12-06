@@ -425,7 +425,6 @@ NativeA630GmuBootStart(struct NativeA630GmuBoot *boot,
     enum NativeA630GmuBootResult result;
     uint32_t reset;
     uint32_t gx;
-    uint32_t value;
 
     if (boot == NULL || config == NULL) {
         return NativeA630GmuBootNull;
@@ -552,45 +551,57 @@ NativeA630GmuBootStart(struct NativeA630GmuBoot *boot,
         return native_a630_boot_cleanup(boot, NativeA630GmuBootTimeout);
     }
 
+    boot->running = true;
+    boot->phase = NativeA630GmuBootPhaseGx;
+    boot->result = NativeA630GmuBootOk;
+    return boot->result;
+}
+
+enum NativeA630GmuBootResult
+NativeA630GmuBootStartHfi(struct NativeA630GmuBoot *boot)
+{
+    if (boot == NULL) {
+        return NativeA630GmuBootNull;
+    }
+    if (!boot->running || boot->result != NativeA630GmuBootOk ||
+        boot->phase != NativeA630GmuBootPhaseGx || boot->hfi_started) {
+        return NativeA630GmuBootState;
+    }
     boot->phase = NativeA630GmuBootPhaseHfi;
-    if (native_a630_boot_read(config->io, NativeA630WindowGmu,
+    if (native_a630_boot_read(boot->config.io, NativeA630WindowGmu,
         native_a630_boot_word_offset(NativeA630GmuHfiCtrlInitWord),
-        &boot->old_hfi_init) != NativeA630GmuBootOk ||
-        native_a630_boot_write(config->io, NativeA630WindowGmu,
+        &boot->old_hfi_init) != NativeA630GmuBootOk) {
+        return NativeA630GmuBootIo;
+    }
+    if (native_a630_boot_write(boot->config.io, NativeA630WindowGmu,
         native_a630_boot_word_offset(NativeA630GmuHfiCtrlInitWord), 1u) !=
-        NativeA630GmuBootOk || native_a630_boot_barrier(config->io) !=
         NativeA630GmuBootOk) {
-        return native_a630_boot_cleanup(boot, NativeA630GmuBootIo);
+        return NativeA630GmuBootIo;
     }
     boot->hfi_init_changed = true;
+    if (native_a630_boot_barrier(boot->config.io) != NativeA630GmuBootOk) {
+        return NativeA630GmuBootIo;
+    }
     for (uint32_t at = 0; at < HfiPollCount; at++) {
-        if (native_a630_boot_read(config->io, NativeA630WindowGmu,
+        if (native_a630_boot_read(boot->config.io, NativeA630WindowGmu,
             native_a630_boot_word_offset(NativeA630GmuHfiCtrlStatusWord),
             &boot->hfi_status) != NativeA630GmuBootOk) {
-            return native_a630_boot_cleanup(boot, NativeA630GmuBootIo);
+            return NativeA630GmuBootIo;
         }
         if ((boot->hfi_status & HfiStatusReady) != 0u) {
             boot->hfi_started = true;
             break;
         }
-        if (native_a630_boot_wait(config, HfiPollMicroseconds) !=
+        if (native_a630_boot_wait(&boot->config, HfiPollMicroseconds) !=
             NativeA630GmuBootOk) {
-            return native_a630_boot_cleanup(boot, NativeA630GmuBootWait);
+            return NativeA630GmuBootWait;
         }
     }
     if (!boot->hfi_started) {
-        return native_a630_boot_cleanup(boot, NativeA630GmuBootHfi);
+        return NativeA630GmuBootHfi;
     }
-    if (native_a630_boot_read(config->io, NativeA630WindowGmu,
-        native_a630_boot_word_offset(NativeA630GmuHfiCtrlStatusWord),
-        &value) != NativeA630GmuBootOk) {
-        return native_a630_boot_cleanup(boot, NativeA630GmuBootIo);
-    }
-    boot->hfi_status = value;
-    boot->running = true;
     boot->phase = NativeA630GmuBootPhaseRunning;
-    boot->result = NativeA630GmuBootOk;
-    return boot->result;
+    return NativeA630GmuBootOk;
 }
 
 enum NativeA630GmuBootResult
@@ -610,7 +621,7 @@ NativeA630GmuBootStop(struct NativeA630GmuBoot *boot)
         NativeA630GmuBootOk) {
         result = restore;
     }
-    if ((restore = native_a630_boot_halt(boot)) != NativeA630GmuBootOk) {
+    if (native_a630_boot_halt(boot) != NativeA630GmuBootOk) {
         boot->result = NativeA630GmuBootRestore;
         return boot->result;
     }

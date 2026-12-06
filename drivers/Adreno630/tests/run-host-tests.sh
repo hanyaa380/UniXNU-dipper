@@ -37,10 +37,16 @@ mkdir -p "$BUILD"
     "$COMPONENT/NativeA630Gmu.c" "$COMPONENT/NativeA630Rsc.c" \
     "$COMPONENT/NativeA630GmuBoot.c" "$COMPONENT/tests/test_gmuboot.c" \
     -o "$BUILD/test-gmuboot"
+"$CC" -std=c11 -Wall -Wextra -Werror -I"$COMPONENT" \
+    "$COMPONENT/NativeA630Profile.c" "$COMPONENT/NativeA630Io.c" \
+    "$COMPONENT/NativeA630Gmu.c" "$COMPONENT/NativeA630Rsc.c" \
+    "$COMPONENT/NativeA630GmuBoot.c" "$COMPONENT/NativeA630GxRail.c" \
+    "$COMPONENT/tests/test_gx.c" -o "$BUILD/test-gx"
 "$CC" -std=c11 -Wall -Wextra -Werror -I"$COMPONENT" -I"$SMMU" \
     "$COMPONENT/NativeA630Profile.c" "$COMPONENT/NativeA630Io.c" \
     "$COMPONENT/NativeA630Board.c" "$COMPONENT/NativeA630Gmu.c" \
     "$COMPONENT/NativeA630Rsc.c" "$COMPONENT/NativeA630GmuBoot.c" \
+    "$COMPONENT/NativeA630GxRail.c" \
     "$COMPONENT/NativeA630Hfi.c" \
     "$COMPONENT/NativeA630Smmu.c" "$SMMU/ArmSmmu4K.c" \
     "$SMMU/ArmSmmu4KContext.c" "$SMMU/ArmSmmu4KProgram.c" \
@@ -65,6 +71,7 @@ mkdir -p "$BUILD"
 "$BUILD/test-gmu"
 "$BUILD/test-rsc"
 "$BUILD/test-gmuboot"
+"$BUILD/test-gx"
 "$BUILD/test-lifecycle"
 "$BUILD/test-smmu"
 "$BUILD/test-hfi"

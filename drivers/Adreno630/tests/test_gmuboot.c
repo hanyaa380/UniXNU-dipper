@@ -37,6 +37,7 @@ alignas(4) static uint8_t sequence[0x10000];
 alignas(4) static uint8_t firmware[NativeA630GmuFirmwareBytes];
 alignas(4) static uint8_t dma_block[0x10000];
 static struct NativeA630Gmu qualification;
+static bool fail_next_barrier;
 
 struct Fixture {
     struct NativeA630GmuBoot *boot;
@@ -101,6 +102,17 @@ release_memory(void *cookie)
 
     fixture->releases++;
     return 0;
+}
+
+static int
+fail_barrier_once(void *cookie)
+{
+    (void)cookie;
+    if (!fail_next_barrier) {
+        return 0;
+    }
+    fail_next_barrier = false;
+    return 1;
 }
 
 static int
@@ -204,6 +216,7 @@ main(void)
     struct NativeA630GmuBoot boot = {};
     struct NativeA630GmuBootConfig config;
     struct Fixture fixture = {};
+    int (*barrier)(void *);
     static uint8_t gmu_before[sizeof(gmu_window)];
     static uint8_t gpucc_before[sizeof(gpucc)];
     static uint8_t pdc_before[sizeof(pdc)];
@@ -219,6 +232,8 @@ main(void)
     CHECK(NativeA630GmuBootStart(NULL, &config) == NativeA630GmuBootNull);
     CHECK(NativeA630GmuBootStart(&boot, NULL) == NativeA630GmuBootNull);
     CHECK(NativeA630GmuBootStart(&boot, &config) == NativeA630GmuBootState);
+    CHECK(NativeA630GmuBootStartHfi(NULL) == NativeA630GmuBootNull);
+    CHECK(NativeA630GmuBootStartHfi(&boot) == NativeA630GmuBootState);
 
     qualify(&io);
     memcpy(gmu_before, gmu_window, sizeof(gmu_before));
@@ -226,19 +241,20 @@ main(void)
     memcpy(pdc_before, pdc, sizeof(pdc_before));
     memcpy(sequence_before, sequence, sizeof(sequence_before));
     fixture.answer_init = true;
-    fixture.answer_hfi = true;
+    fixture.answer_hfi = false;
     boot = (struct NativeA630GmuBoot){};
     fixture.boot = &boot;
     config = config_for(&io, &fixture);
     CHECK(NativeA630GmuBootStart(&boot, &config) == NativeA630GmuBootOk);
-    CHECK(boot.running && boot.hfi_started &&
-        boot.phase == NativeA630GmuBootPhaseRunning);
+    CHECK(boot.running && !boot.hfi_started &&
+        boot.phase == NativeA630GmuBootPhaseGx);
     CHECK(fixture.prepares == 1 && fixture.flushes == 2 &&
         fixture.releases == 0);
     CHECK(*word(gmu_window, Cm3ResetOffset) == 0u);
     CHECK((*word(gmu_window, FwInitOffset) & boot.init_mask) ==
         boot.init_want);
-    CHECK(*word(gmu_window, HfiInitOffset) == 1u);
+    CHECK(*word(gmu_window, HfiInitOffset) ==
+        *(const uint32_t *)(const void *)(gmu_before + HfiInitOffset));
     CHECK(*word(pdc, PdcEnableOffset) == 0x80000001u);
     CHECK(*word(dma_block, 0x9000u + HfiTableSizeOffset) ==
         NativeA630GmuHfiTableBytes +
@@ -247,6 +263,29 @@ main(void)
         NativeA630GmuHfiQueueCount);
     CHECK(*word(dma_block, 0x9000u + NativeA630GmuHfiTableBytes +
         HfiQueueIovaOffset) == 0x6000a000u);
+    CHECK(NativeA630GmuBootStartHfi(&boot) == NativeA630GmuBootHfi);
+    CHECK(boot.running && !boot.hfi_started &&
+        boot.phase == NativeA630GmuBootPhaseHfi &&
+        boot.hfi_init_changed && fixture.releases == 0);
+    CHECK(NativeA630GmuBootStop(&boot) == NativeA630GmuBootOk);
+    CHECK(!boot.running && !boot.hfi_started && fixture.releases == 1);
+    CHECK(programmed_state_restored(gmu_before));
+
+    reset_hardware();
+    qualify(&io);
+    fixture = (struct Fixture){};
+    fixture.boot = &boot;
+    fixture.answer_init = true;
+    fixture.answer_hfi = true;
+    boot = (struct NativeA630GmuBoot){};
+    fixture.boot = &boot;
+    config = config_for(&io, &fixture);
+    memcpy(gmu_before, gmu_window, sizeof(gmu_before));
+    CHECK(NativeA630GmuBootStart(&boot, &config) == NativeA630GmuBootOk);
+    CHECK(NativeA630GmuBootStartHfi(&boot) == NativeA630GmuBootOk);
+    CHECK(boot.running && boot.hfi_started &&
+        boot.phase == NativeA630GmuBootPhaseRunning);
+    CHECK(*word(gmu_window, HfiInitOffset) == 1u);
     CHECK(NativeA630GmuBootStop(&boot) == NativeA630GmuBootOk);
     CHECK(!boot.running && !boot.hfi_started && fixture.releases == 1);
     CHECK(programmed_state_restored(gmu_before));
@@ -254,6 +293,28 @@ main(void)
     CHECK(!memcmp(pdc_before, pdc, sizeof(pdc_before)));
     CHECK(!memcmp(sequence_before, sequence, sizeof(sequence_before)));
     CHECK(NativeA630GmuBootStop(&boot) == NativeA630GmuBootState);
+
+    reset_hardware();
+    qualify(&io);
+    fixture = (struct Fixture){};
+    fixture.boot = &boot;
+    fixture.answer_init = true;
+    boot = (struct NativeA630GmuBoot){};
+    fixture.boot = &boot;
+    config = config_for(&io, &fixture);
+    memcpy(gmu_before, gmu_window, sizeof(gmu_before));
+    CHECK(NativeA630GmuBootStart(&boot, &config) == NativeA630GmuBootOk);
+    barrier = io.barrier;
+    fail_next_barrier = true;
+    io.barrier = fail_barrier_once;
+    CHECK(NativeA630GmuBootStartHfi(&boot) == NativeA630GmuBootIo);
+    CHECK(boot.running && boot.hfi_init_changed && !boot.hfi_started &&
+        boot.phase == NativeA630GmuBootPhaseHfi);
+    CHECK(*word(gmu_window, HfiInitOffset) == 1u);
+    io.barrier = barrier;
+    CHECK(NativeA630GmuBootStop(&boot) == NativeA630GmuBootOk);
+    CHECK(!boot.running && !boot.hfi_started && fixture.releases == 1);
+    CHECK(programmed_state_restored(gmu_before));
 
     reset_hardware();
     qualify(&io);
@@ -281,7 +342,11 @@ main(void)
     boot = (struct NativeA630GmuBoot){};
     fixture.boot = &boot;
     config = config_for(&io, &fixture);
-    CHECK(NativeA630GmuBootStart(&boot, &config) == NativeA630GmuBootHfi);
+    CHECK(NativeA630GmuBootStart(&boot, &config) == NativeA630GmuBootOk);
+    CHECK(NativeA630GmuBootStartHfi(&boot) == NativeA630GmuBootHfi);
+    CHECK(boot.running && !boot.hfi_started &&
+        boot.phase == NativeA630GmuBootPhaseHfi);
+    CHECK(NativeA630GmuBootStop(&boot) == NativeA630GmuBootOk);
     CHECK(!boot.running && !boot.hfi_started && fixture.releases == 1);
     CHECK(*word(gmu_window, Cm3ResetOffset) == 1u);
 

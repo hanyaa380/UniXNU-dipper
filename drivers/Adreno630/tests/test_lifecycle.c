@@ -32,6 +32,14 @@ enum {
     GmuCounterLo = 0x5088u * 4u,
     GmuFwInitOffset = 0x501cu * 4u,
     GmuHfiStatusOffset = 0x5180u * 4u,
+    GmuBootSlumberOption = 0x23f8u * 4u,
+    GmuGxVoteIndex = 0x23f9u * 4u,
+    GmuMxVoteIndex = 0x23fau * 4u,
+    GmuGxGdscrAlias = 0x9c03u * 4u,
+    GmuSptpracControl = 0x0081u * 4u,
+    GmuSptpracStatus = 0x50d0u * 4u,
+    GmuRpmhPowerState = 0x50ecu * 4u,
+    G2hInterruptInfo = 0x5192u * 4u,
     G2hIntrInfoOffset = 0x5192u * 4u,
     RsccBusyOffset = 0x23000u + 0x101u * 4u,
     PdcEnableOffset = 0x1140u * 4u,
@@ -61,6 +69,8 @@ enum {
     HfiQueueWriteIndexOffset = 44u,
     HfiAckId = 126u,
     HfiMaxCommands = 5u,
+    GxBootSlumberAck = 1u << 30,
+    GxSptpracEnable = 0x778000u,
     StepBoot = 1,
     StepSmmu,
     StepStartCp,
@@ -123,6 +133,7 @@ struct Fixture {
     size_t count;
     int fail_step;
     struct NativeA630GmuBoot *gmu_boot;
+    struct NativeA630GxRail *gx;
     struct NativeA630Hfi *hfi;
     bool answer_init;
     bool answer_hfi;
@@ -137,6 +148,9 @@ struct Fixture {
     size_t smmu_releases;
     bool smmu_stop_phase;
     bool smmu_stop_saw_gmu_running;
+    bool gx_start_ack;
+    bool gx_sptprac_on;
+    bool gx_stop_saw_gmu_running;
 };
 
 static const struct NativeA630WindowView views[NativeA630WindowCount] = {
@@ -274,6 +288,31 @@ fake_wait(void *cookie, uint32_t microseconds)
         fixture->gmu_boot->phase == NativeA630GmuBootPhaseHfi &&
         fixture->answer_hfi) {
         *word(gmu_window, GmuHfiStatusOffset) = 1u;
+    }
+    if (fixture->gx != NULL) {
+        uint32_t option = *word(gmu_window, GmuBootSlumberOption);
+
+        if (fixture->gx->phase == NativeA630GxPhaseOob) {
+            if (fixture->gx_start_ack) {
+                *word(gmu_window, G2hInterruptInfo) |= GxBootSlumberAck;
+            }
+            *word(gmu_window, GmuGxGdscrAlias) =
+                option == 1u ? GdscrSwCollapse : GdscPowerOn;
+        }
+        if (option == 1u) {
+            fixture->gx_stop_saw_gmu_running |=
+                fixture->gmu_boot != NULL && fixture->gmu_boot->running;
+            *word(gmu_window, GmuRpmhPowerState) = 0x0fu;
+            *word(gpucc, GpuccGxGdscr) = GdscrSwCollapse;
+        }
+        if (fixture->gx->phase == NativeA630GxPhaseSptprac &&
+            fixture->gx_sptprac_on &&
+            *word(gmu_window, GmuSptpracControl) == GxSptpracEnable) {
+            *word(gmu_window, GmuSptpracStatus) = 0x28u;
+        }
+        if (fixture->gx->phase == NativeA630GxPhaseSlumber) {
+            *word(gmu_window, GmuSptpracStatus) = 0x04u;
+        }
     }
     return 0;
 }
@@ -452,6 +491,7 @@ reset_hardware(void)
     *word(gmu_window, GmuResetOffset) = 1u;
     *word(gmu_window, GmuCounterLo) = 0x1000u;
     *word(gmu_window, RsccBusyOffset) = 0u;
+    *word(gmu_window, G2hInterruptInfo) = 0u;
     *word(pdc, PdcEnableOffset) = 1u;
     *word(smmu, 0x20) = (1u << 30) | (1u << 27) | (4u << 9) | SmmuRows;
     *word(smmu, 0x24) = 0x10000000u | SmmuRows;
@@ -546,6 +586,7 @@ main(void)
     struct Fixture fixture = {};
     struct NativeA630Board board = {};
     struct NativeA630GmuBoot gmu_boot = {};
+    struct NativeA630GxRail gx_state = {};
     struct NativeA630Hfi hfi_state = {};
     struct NativeA630Smmu smmu_state = {};
     struct NativeA630HfiConfig hfi_config;
@@ -579,6 +620,7 @@ main(void)
         .board = &board,
         .gmu = &gmu_state,
         .gmu_boot = &gmu_boot,
+        .gx = &gx_state,
         .hfi = &hfi_state,
         .hfi_config = hfi_config,
         .smmu = &smmu_state,
@@ -596,9 +638,12 @@ main(void)
         .wait_us = fake_wait
     };
     fixture.gmu_boot = &gmu_boot;
+    fixture.gx = &gx_state;
     fixture.hfi = &hfi_state;
     fixture.answer_init = true;
     fixture.answer_hfi = true;
+    fixture.gx_start_ack = true;
+    fixture.gx_sptprac_on = true;
     config = make_config(&lifecycle, &images, &fixture);
     {
         int status = NativeA630BringupStart(&state, &config);
@@ -612,6 +657,12 @@ main(void)
     }
     CHECK(state.ready && state.phase == NativeA630PhaseReady);
     CHECK(board.reserved && gmu_state.qualified);
+    CHECK(gx_state.attempted && gx_state.active &&
+        gx_state.phase == NativeA630GxPhaseOn);
+    CHECK(gmu_boot.running && gmu_boot.hfi_started &&
+        gmu_boot.phase == NativeA630GmuBootPhaseRunning);
+    CHECK(*word(gmu_window, GmuGxVoteIndex) == NativeA630GxVoteIndex);
+    CHECK(*word(gmu_window, GmuMxVoteIndex) == NativeA630MxVoteIndex);
     CHECK(hfi_state.completed && !hfi_state.poisoned);
     CHECK(hfi_state.sequence == 5u && fixture.hfi_commands == 5u);
     CHECK(fixture.hfi_ids[0] == 0u && fixture.hfi_ids[1] == 1u &&
@@ -626,6 +677,9 @@ main(void)
     CHECK(!board.reserved && board.quiesced && !state.ready);
     CHECK(!gmu_boot.running && !gmu_boot.memory_prepared &&
         fixture.releases == 1);
+    CHECK(!gx_state.active && !gx_state.registers_changed &&
+        gx_state.phase == NativeA630GxPhaseOff);
+    CHECK(fixture.gx_stop_saw_gmu_running);
     CHECK(fixture.steps[5] == StepStopCp);
     CHECK(smmu_state.attempted && smmu_state.disabled &&
         !smmu_state.attached && !smmu_state.programmed &&
@@ -642,6 +696,7 @@ main(void)
     board = (struct NativeA630Board){};
     gmu_state = (struct NativeA630Gmu){};
     gmu_boot = (struct NativeA630GmuBoot){};
+    gx_state = (struct NativeA630GxRail){};
     hfi_state = (struct NativeA630Hfi){};
     smmu_state = (struct NativeA630Smmu){};
     state = (struct NativeA630BringupState){};
@@ -649,6 +704,7 @@ main(void)
     smmu_config = make_smmu_config(&fixture);
     *word(gmu_window, GmuResetOffset) = 0;
     fixture.gmu_boot = &gmu_boot;
+    fixture.gx = &gx_state;
     fixture.hfi = &hfi_state;
     before_memnoc = *word(gcc_window, GccGpuMemnocGfx);
     before_snoc = *word(gcc_window, GccGpuSnocDvmGfx);
@@ -673,20 +729,27 @@ main(void)
     board = (struct NativeA630Board){};
     gmu_state = (struct NativeA630Gmu){};
     gmu_boot = (struct NativeA630GmuBoot){};
+    gx_state = (struct NativeA630GxRail){};
     hfi_state = (struct NativeA630Hfi){};
     smmu_state = (struct NativeA630Smmu){};
     state = (struct NativeA630BringupState){};
     reset_hardware();
     smmu_config = make_smmu_config(&fixture);
     fixture.gmu_boot = &gmu_boot;
+    fixture.gx = &gx_state;
     fixture.hfi = &hfi_state;
     fixture.answer_init = true;
     fixture.answer_hfi = true;
+    fixture.gx_start_ack = true;
+    fixture.gx_sptprac_on = true;
     fixture.fail_step = StepSmmu;
     config = make_config(&lifecycle, &images, &fixture);
     CHECK(NativeA630BringupStart(&state, &config) == NativeA630SmmuMemory);
     CHECK(state.failed && state.quiesced && !state.ready);
     CHECK(!gmu_boot.running && !gmu_boot.memory_prepared);
+    CHECK(!gx_state.active && !gx_state.registers_changed &&
+        gx_state.phase == NativeA630GxPhaseOff);
+    CHECK(fixture.gx_stop_saw_gmu_running);
     CHECK(fixture.releases == 1 && !board.reserved && board.quiesced);
     CHECK(fixture.smmu_acquires == 1 && fixture.smmu_publishes == 0 &&
         fixture.smmu_releases == 0 && !smmu_state.prepared);
@@ -696,15 +759,19 @@ main(void)
     board = (struct NativeA630Board){};
     gmu_state = (struct NativeA630Gmu){};
     gmu_boot = (struct NativeA630GmuBoot){};
+    gx_state = (struct NativeA630GxRail){};
     hfi_state = (struct NativeA630Hfi){};
     smmu_state = (struct NativeA630Smmu){};
     state = (struct NativeA630BringupState){};
     reset_hardware();
     smmu_config = make_smmu_config(&fixture);
     fixture.gmu_boot = &gmu_boot;
+    fixture.gx = &gx_state;
     fixture.hfi = &hfi_state;
     fixture.answer_init = true;
     fixture.answer_hfi = true;
+    fixture.gx_start_ack = true;
+    fixture.gx_sptprac_on = true;
     fixture.hfi_drop_at = 2u;
     lifecycle.hfi_config.poll_budget = 8u;
     config = make_config(&lifecycle, &images, &fixture);
@@ -713,11 +780,71 @@ main(void)
     CHECK(hfi_state.poisoned && hfi_state.stage == NativeA630HfiStageVersion);
     CHECK(fixture.hfi_commands == 2u && fixture.hfi_fatal == 0u);
     CHECK(!gmu_boot.running && !gmu_boot.memory_prepared);
+    CHECK(!gx_state.active && !gx_state.registers_changed &&
+        gx_state.phase == NativeA630GxPhaseOff);
+    CHECK(fixture.gx_stop_saw_gmu_running);
     CHECK(fixture.releases == 1 && !board.reserved && board.quiesced);
     CHECK(fixture.smmu_acquires == 0 && !smmu_state.attempted &&
         !smmu_state.prepared);
     CHECK(*word(gmu_window, GmuResetOffset) == 1u);
 
-    puts("PASS: A630 lifecycle orders GMU, HFI and SMMU with failure cleanup");
+    fixture = (struct Fixture){};
+    board = (struct NativeA630Board){};
+    gmu_state = (struct NativeA630Gmu){};
+    gmu_boot = (struct NativeA630GmuBoot){};
+    gx_state = (struct NativeA630GxRail){};
+    hfi_state = (struct NativeA630Hfi){};
+    smmu_state = (struct NativeA630Smmu){};
+    state = (struct NativeA630BringupState){};
+    reset_hardware();
+    smmu_config = make_smmu_config(&fixture);
+    fixture.gmu_boot = &gmu_boot;
+    fixture.gx = &gx_state;
+    fixture.hfi = &hfi_state;
+    fixture.answer_init = true;
+    fixture.answer_hfi = true;
+    fixture.gx_start_ack = false;
+    fixture.gx_sptprac_on = true;
+    config = make_config(&lifecycle, &images, &fixture);
+    CHECK(NativeA630BringupStart(&state, &config) == NativeA630GxOob);
+    CHECK(state.failed && state.quiesced && !state.ready);
+    CHECK(!gmu_boot.running && !gmu_boot.memory_prepared &&
+        !gmu_boot.hfi_started);
+    CHECK(!gx_state.active && !gx_state.registers_changed &&
+        gx_state.phase == NativeA630GxPhaseOff);
+    CHECK(fixture.releases == 1 && !board.reserved && board.quiesced);
+    CHECK(fixture.smmu_acquires == 0 && !smmu_state.attempted);
+    CHECK(*word(gmu_window, GmuResetOffset) == 1u);
+
+    fixture = (struct Fixture){};
+    board = (struct NativeA630Board){};
+    gmu_state = (struct NativeA630Gmu){};
+    gmu_boot = (struct NativeA630GmuBoot){};
+    gx_state = (struct NativeA630GxRail){};
+    hfi_state = (struct NativeA630Hfi){};
+    smmu_state = (struct NativeA630Smmu){};
+    state = (struct NativeA630BringupState){};
+    reset_hardware();
+    smmu_config = make_smmu_config(&fixture);
+    fixture.gmu_boot = &gmu_boot;
+    fixture.gx = &gx_state;
+    fixture.hfi = &hfi_state;
+    fixture.answer_init = true;
+    fixture.answer_hfi = false;
+    fixture.gx_start_ack = true;
+    fixture.gx_sptprac_on = true;
+    config = make_config(&lifecycle, &images, &fixture);
+    CHECK(NativeA630BringupStart(&state, &config) == NativeA630GmuBootHfi);
+    CHECK(state.failed && state.quiesced && !state.ready);
+    CHECK(!gmu_boot.running && !gmu_boot.memory_prepared &&
+        !gmu_boot.hfi_started);
+    CHECK(!gx_state.active && !gx_state.registers_changed &&
+        gx_state.phase == NativeA630GxPhaseOff);
+    CHECK(fixture.gx_stop_saw_gmu_running);
+    CHECK(fixture.releases == 1 && !board.reserved && board.quiesced);
+    CHECK(fixture.smmu_acquires == 0 && !smmu_state.attempted);
+    CHECK(*word(gmu_window, GmuResetOffset) == 1u);
+
+    puts("PASS: A630 lifecycle orders GX, GMU, HFI and SMMU with cleanup");
     return 0;
 }

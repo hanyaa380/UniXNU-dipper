@@ -49,6 +49,12 @@ main(void)
     profile.gpu_context_bank = profile.gmu_context_bank;
     CHECK(NativeA630ValidateProfile(&profile) == NativeA630ProfileStream);
     profile = NativeA630DefaultProfile;
+    profile.gx_vote_index++;
+    CHECK(NativeA630ValidateProfile(&profile) == NativeA630ProfileStream);
+    profile = NativeA630DefaultProfile;
+    profile.mx_vote_index++;
+    CHECK(NativeA630ValidateProfile(&profile) == NativeA630ProfileStream);
+    profile = NativeA630DefaultProfile;
     profile.windows[NativeA630WindowGpucc].physical =
         profile.windows[NativeA630WindowGpu].physical;
     CHECK(NativeA630ValidateProfile(&profile) == NativeA630ProfileWindow);

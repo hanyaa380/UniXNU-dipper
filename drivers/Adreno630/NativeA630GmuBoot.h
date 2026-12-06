@@ -42,6 +42,7 @@ enum NativeA630GmuBootPhase {
     NativeA630GmuBootPhaseBootRegisters,
     NativeA630GmuBootPhaseRelease,
     NativeA630GmuBootPhaseFirmwareInit,
+    NativeA630GmuBootPhaseGx,
     NativeA630GmuBootPhaseHfi,
     NativeA630GmuBootPhaseRunning,
     NativeA630GmuBootPhaseHalt,
@@ -109,14 +110,22 @@ struct NativeA630GmuBoot {
     bool hfi_started;
 };
 
-/* Performs one legacy A630 GMU cold start. The qualification object must be
- * successful, CM3 must be held in reset and GX collapsed. The operation owns
- * the firmware ITCM contents, 15 boot registers, RSC/PDC table, interrupt
- * masks and HFI control channel until Stop. Failure rolls all of them back
- * before releasing memory; a failed rollback is returned explicitly. */
+/* Performs the firmware-init half of one legacy A630 GMU cold start. The
+ * qualification object must be successful, CM3 must be held in reset and GX
+ * collapsed. Success leaves CM3 running with GX still collapsed and the HFI
+ * control channel untouched. The operation owns the firmware ITCM contents,
+ * 15 boot registers, RSC/PDC table, interrupt masks and prepared queues until
+ * Stop. Failure rolls all of them back before releasing memory. */
 enum NativeA630GmuBootResult NativeA630GmuBootStart(
     struct NativeA630GmuBoot *boot,
     const struct NativeA630GmuBootConfig *config);
+
+/* Completes the Linux legacy fw_start order by starting the HFI control
+ * channel after the caller has brought GX and SPTPRAC online. On failure CM3
+ * and all software-owned resources remain live so the caller can power GX
+ * down before NativeA630GmuBootStop(). */
+enum NativeA630GmuBootResult NativeA630GmuBootStartHfi(
+    struct NativeA630GmuBoot *boot);
 
 /* Disables HFI, returns CM3 to reset and restores every register and TCM word
  * before releasing the prepared memory. */

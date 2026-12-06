@@ -54,12 +54,14 @@ native_a630_lifecycle_boot_gmu(void *cookie)
 {
     struct NativeA630Lifecycle *lifecycle = native_a630_lifecycle(cookie);
     struct NativeA630GmuBootConfig config;
+    struct NativeA630GxRailConfig gx_config;
     struct NativeA630HfiConfig hfi_config;
     int status;
 
     if (lifecycle == NULL || lifecycle->gmu_boot == NULL ||
         lifecycle->firmware == NULL || lifecycle->gmu == NULL ||
-        lifecycle->board == NULL || lifecycle->profile == NULL ||
+        lifecycle->gx == NULL || lifecycle->board == NULL ||
+        lifecycle->profile == NULL ||
         lifecycle->wait_us == NULL || lifecycle->hfi == NULL) {
         return NativeA630GmuBootNull;
     }
@@ -74,6 +76,22 @@ native_a630_lifecycle_boot_gmu(void *cookie)
         .wait_us = lifecycle->wait_us
     };
     status = (int)NativeA630GmuBootStart(lifecycle->gmu_boot, &config);
+    if (status != 0) {
+        return status;
+    }
+    gx_config = (struct NativeA630GxRailConfig){
+        .profile = lifecycle->profile,
+        .io = &lifecycle->board->io,
+        .boot = lifecycle->gmu_boot,
+        .wait_cookie = lifecycle->wait_cookie,
+        .wait_us = lifecycle->wait_us,
+        .poll_budget = NativeA630GxDefaultPollBudget
+    };
+    status = (int)NativeA630GxRailStart(lifecycle->gx, &gx_config);
+    if (status != 0) {
+        return status;
+    }
+    status = (int)NativeA630GmuBootStartHfi(lifecycle->gmu_boot);
     if (status != 0) {
         return status;
     }
@@ -127,11 +145,18 @@ native_a630_lifecycle_quiesce(void *cookie)
     int status;
 
     if (lifecycle == NULL || lifecycle->board == NULL ||
-        lifecycle->gmu_boot == NULL || lifecycle->smmu == NULL) {
+        lifecycle->gmu_boot == NULL || lifecycle->gx == NULL ||
+        lifecycle->smmu == NULL) {
         return -1;
     }
     if (lifecycle->smmu->attempted) {
         status = (int)NativeA630SmmuStop(lifecycle->smmu);
+        if (status != 0) {
+            return status;
+        }
+    }
+    if (lifecycle->gx->active) {
+        status = (int)NativeA630GxRailStop(lifecycle->gx);
         if (status != 0) {
             return status;
         }
@@ -157,7 +182,8 @@ NativeA630LifecycleBoardOps(struct NativeA630Lifecycle *lifecycle,
     *ops = (struct NativeA630BoardOps){};
     if (lifecycle == NULL || lifecycle->board == NULL ||
         lifecycle->gmu == NULL || lifecycle->gmu_boot == NULL ||
-        lifecycle->hfi == NULL || lifecycle->smmu == NULL ||
+        lifecycle->gx == NULL || lifecycle->hfi == NULL ||
+        lifecycle->smmu == NULL ||
         lifecycle->smmu_config == NULL ||
         lifecycle->profile == NULL || lifecycle->firmware == NULL ||
         lifecycle->views == NULL || lifecycle->wait_us == NULL ||

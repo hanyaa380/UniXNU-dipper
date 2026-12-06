@@ -10,6 +10,8 @@ const struct NativeA630Profile NativeA630DefaultProfile = {
     .gmu_stream = NativeA630GmuStream,
     .gpu_context_bank = NativeA630GpuContextBank,
     .gmu_context_bank = NativeA630GmuContextBank,
+    .gx_vote_index = NativeA630GxVoteIndex,
+    .mx_vote_index = NativeA630MxVoteIndex,
     .gmu_log_iova = 0x60005000ull,
     .gmu_hfi_iova = 0x60009000ull,
     .gmu_hfi_bytes = NativeA630GmuHfiBytes,
@@ -76,7 +78,9 @@ NativeA630ValidateProfile(const struct NativeA630Profile *profile)
         profile->gpu_stream == profile->gmu_stream ||
         profile->gpu_context_bank != NativeA630GpuContextBank ||
         profile->gmu_context_bank != NativeA630GmuContextBank ||
-        profile->gpu_context_bank == profile->gmu_context_bank) {
+        profile->gpu_context_bank == profile->gmu_context_bank ||
+        profile->gx_vote_index != NativeA630GxVoteIndex ||
+        profile->mx_vote_index != NativeA630MxVoteIndex) {
         return NativeA630ProfileStream;
     }
     if (profile->gmu_hfi_bytes != NativeA630GmuHfiBytes ||
