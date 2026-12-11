@@ -1,6 +1,7 @@
 # UniXNU-dipper
 ![1797009968729.jpg](1797009968729.jpg)
 (hya_neko娘)
+
 Bring-up repository for the standard Xiaomi Mi 8 (`dipper`, Snapdragon 845).
 
 中文说明：[README.zh-CN.md](README.zh-CN.md)
